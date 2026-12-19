@@ -1,0 +1,733 @@
+import { useMemo, useState } from 'react'
+import { mergedBuilt, shopPieces, type Placed } from '../lib/assembly'
+import { boxMatrix, type EdgeGaps } from '../lib/boxedit'
+import { faceAxes } from '../lib/geometry'
+import { extensionJointText, extensionRows, extensionSize, extensionTitle, faceName, gapText, openingLabel, spacerNotes, gaugeOf, reachText, sizeText, specRows, title } from '../lib/defaults'
+import { extensionOf, type Extension } from '../lib/extension'
+import { boxBounds, drawViews, isoView, type IsoBox, type IsoView, type View } from '../lib/drawing'
+import { LANGS, sideWord, words, type Lang } from '../lib/i18n'
+import type { Box, Design, Face, Opening, Settings } from '../lib/types'
+import { fmtIn } from '../lib/units'
+
+interface Props {
+  design: Design
+  placed: Map<string, Placed>
+  settings: Settings
+  snapshot: string | null
+  onSettings: (s: Settings) => void
+  onBack: () => void
+}
+
+const BOX_W = 250
+const BOX_H = 190
+const PAD = 34
+
+/** A dimension in paper units: line from a to b, ticks at both ends, text in the middle. */
+function DimSvg({ x1, y1, x2, y2, text, vertical }: { x1: number; y1: number; x2: number; y2: number; text: string; vertical?: boolean }) {
+  const mx = (x1 + x2) / 2
+  const my = (y1 + y2) / 2
+  return (
+    <>
+      <line x1={x1} y1={y1} x2={x2} y2={y2} />
+      {vertical ? (
+        <>
+          <line x1={x1 - 4} y1={y1} x2={x1 + 4} y2={y1} />
+          <line x1={x2 - 4} y1={y2} x2={x2 + 4} y2={y2} />
+          <text x={mx - 5} y={my} textAnchor="middle" stroke="none" transform={`rotate(-90 ${mx - 5} ${my})`}>
+            {text}
+          </text>
+        </>
+      ) : (
+        <>
+          <line x1={x1} y1={y1 - 4} x2={x1} y2={y1 + 4} />
+          <line x1={x2} y1={y2 - 4} x2={x2} y2={y2 + 4} />
+          <text x={mx} y={my - 4} textAnchor="middle" stroke="none">
+            {text}
+          </text>
+        </>
+      )}
+    </>
+  )
+}
+
+function ViewSvg({ view, scale, open }: { view: View; scale: number; open: string }) {
+  const holes = view.holes ?? []
+  const body = view.body ?? view
+  const row = 16
+  const top = PAD + holes.length * row
+  const w = (view.maxX - view.minX) * scale
+  const h = (view.maxY - view.minY) * scale
+  const W = w + PAD * 2 + 10 + holes.length * row
+  const H = h + PAD + top
+  const tx = (x: number) => PAD + 10 + (x - view.minX) * scale
+  const ty = (y: number) => top + (view.maxY - y) * scale
+  const bottom = ty(view.minY) + 16
+  const left = tx(view.minX) - 18
+  const right = tx(view.maxX) + 10
+  const above = ty(view.maxY) - 8
+  return (
+    <figure className="view">
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
+        <g stroke="#111" strokeWidth={1} strokeLinecap="round">
+          {view.segs.map(([x1, y1, x2, y2], i) => (
+            <line key={i} x1={tx(x1)} y1={ty(y1)} x2={tx(x2)} y2={ty(y2)} />
+          ))}
+        </g>
+        <g stroke="#2a6fb8" strokeWidth={0.8} fill="#2a6fb8" fontSize={11} fontFamily="system-ui, sans-serif">
+          <line x1={tx(body.minX)} y1={bottom} x2={tx(body.maxX)} y2={bottom} />
+          <line x1={tx(body.minX)} y1={bottom - 4} x2={tx(body.minX)} y2={bottom + 4} />
+          <line x1={tx(body.maxX)} y1={bottom - 4} x2={tx(body.maxX)} y2={bottom + 4} />
+          <text x={(tx(body.minX) + tx(body.maxX)) / 2} y={bottom + 14} textAnchor="middle" stroke="none">
+            {fmtIn(body.maxX - body.minX)}
+          </text>
+          <line x1={left} y1={ty(body.minY)} x2={left} y2={ty(body.maxY)} />
+          <line x1={left - 4} y1={ty(body.minY)} x2={left + 4} y2={ty(body.minY)} />
+          <line x1={left - 4} y1={ty(body.maxY)} x2={left + 4} y2={ty(body.maxY)} />
+          <text
+            x={left - 6}
+            y={(ty(body.minY) + ty(body.maxY)) / 2}
+            textAnchor="middle"
+            stroke="none"
+            transform={`rotate(-90 ${left - 6} ${(ty(body.minY) + ty(body.maxY)) / 2})`}
+          >
+            {fmtIn(body.maxY - body.minY)}
+          </text>
+        </g>
+        {view.open && (
+          <text
+            x={(tx(body.minX) + tx(body.maxX)) / 2}
+            y={(ty(body.minY) + ty(body.maxY)) / 2 + 4}
+            textAnchor="middle"
+            fill="#c2412d"
+            fontSize={12}
+            fontWeight={700}
+            letterSpacing={2}
+            fontFamily="system-ui, sans-serif"
+          >
+            {open}
+          </text>
+        )}
+        {holes.map((o, k) => {
+          const cx = tx(o.x)
+          const cy = ty(o.y)
+          const ya = above - k * row
+          const xr = right + 6 + k * row
+          return (
+            <g key={o.n} stroke="#c2412d" strokeWidth={0.8} fill="#c2412d" fontSize={10} fontFamily="system-ui, sans-serif">
+              <line x1={cx - 5} y1={cy} x2={cx + 5} y2={cy} />
+              <line x1={cx} y1={cy - 5} x2={cx} y2={cy + 5} />
+              <line x1={cx} y1={cy} x2={cx} y2={ya} strokeDasharray="2 2" strokeWidth={0.5} />
+              <line x1={cx} y1={cy} x2={xr} y2={cy} strokeDasharray="2 2" strokeWidth={0.5} />
+              <line x1={tx(body.minX)} y1={ty(body.maxY)} x2={tx(body.minX)} y2={ya} strokeWidth={0.5} />
+              <line x1={tx(body.maxX)} y1={ty(body.minY)} x2={xr} y2={ty(body.minY)} strokeWidth={0.5} />
+              <DimSvg x1={tx(body.minX)} y1={ya} x2={cx} y2={ya} text={`${o.n}: ${fmtIn(o.across)}`} />
+              <DimSvg x1={xr} y1={ty(body.minY)} x2={xr} y2={cy} text={fmtIn(o.up)} vertical />
+              <circle cx={cx + 9} cy={cy - 9} r={6.5} fill="#fff" />
+              <text x={cx + 9} y={cy - 5.5} textAnchor="middle" stroke="none" fontWeight={700}>
+                {o.n}
+              </text>
+            </g>
+          )
+        })}
+      </svg>
+      <figcaption>{view.name}</figcaption>
+    </figure>
+  )
+}
+
+const ISO_W = 780
+const ISO_H = 440
+const ISO_PAD = 56
+const BLUE = '#2a6fb8'
+const PART = '#1f7a6f'
+
+/** The isometric drawing: visible lines, sizes standing off the edges, opening numbers. */
+function IsoSvg({ view }: { view: IsoView }) {
+  const sw = Math.max(1e-3, view.maxX - view.minX)
+  const sh = Math.max(1e-3, view.maxY - view.minY)
+  const scale = Math.min((ISO_W - ISO_PAD * 2) / sw, (ISO_H - ISO_PAD * 2) / sh, 14)
+  const w0 = sw * scale + ISO_PAD * 2
+  const H = sh * scale + ISO_PAD * 2
+  // room for the labels on boxes set into it (about 6.5px a letter)
+  let lo = 0
+  let hi = w0
+  for (const c of view.callouts) {
+    const ex = ISO_PAD + (c.at[0] - view.minX) * scale + c.dir[0] * 34 + (c.dir[0] >= 0 ? 17 : -17)
+    const len = c.text.length * 6.5
+    lo = Math.min(lo, c.dir[0] >= 0 ? ex : ex - len)
+    hi = Math.max(hi, c.dir[0] >= 0 ? ex + len : ex)
+  }
+  const shift = -lo + (lo < 0 ? 6 : 0)
+  const W = hi - lo + (lo < 0 ? 6 : 0) + (hi > w0 ? 6 : 0)
+  const tx = (x: number) => shift + ISO_PAD + (x - view.minX) * scale
+  const ty = (y: number) => ISO_PAD + (view.maxY - y) * scale
+  return (
+    <figure className="view iso">
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
+        <g stroke="#111" strokeWidth={1.1} strokeLinecap="round">
+          {view.segs.map(([x1, y1, x2, y2], i) => (
+            <line key={i} x1={tx(x1)} y1={ty(y1)} x2={tx(x2)} y2={ty(y2)} />
+          ))}
+        </g>
+        {view.dims.map((d, i) => {
+          const color = d.part ? PART : BLUE
+          // paper y runs up, the svg's runs down
+          const ox = d.off[0]
+          const oy = -d.off[1]
+          const gap = d.part ? 50 : 22
+          const ax = tx(d.a[0])
+          const ay = ty(d.a[1])
+          const bx = tx(d.b[0])
+          const by = ty(d.b[1])
+          const p1 = [ax + ox * gap, ay + oy * gap]
+          const p2 = [bx + ox * gap, by + oy * gap]
+          let ang = (Math.atan2(p2[1] - p1[1], p2[0] - p1[0]) * 180) / Math.PI
+          if (ang > 90) ang -= 180
+          if (ang <= -90) ang += 180
+          const mx = (p1[0] + p2[0]) / 2 + ox * 9
+          const my = (p1[1] + p2[1]) / 2 + oy * 9
+          // tick: short slash across the dimension line
+          const tk = (x: number, y: number) => <line x1={x - ox * 4 - oy * 3} y1={y - oy * 4 + ox * 3} x2={x + ox * 4 + oy * 3} y2={y + oy * 4 - ox * 3} />
+          return (
+            <g key={i} stroke={color} fill={color} strokeWidth={0.8} fontSize={14} fontFamily="system-ui, sans-serif">
+              <line x1={ax + ox * 3} y1={ay + oy * 3} x2={p1[0] + ox * 4} y2={p1[1] + oy * 4} strokeWidth={0.5} />
+              <line x1={bx + ox * 3} y1={by + oy * 3} x2={p2[0] + ox * 4} y2={p2[1] + oy * 4} strokeWidth={0.5} />
+              <line x1={p1[0]} y1={p1[1]} x2={p2[0]} y2={p2[1]} />
+              {tk(p1[0], p1[1])}
+              {tk(p2[0], p2[1])}
+              <text x={mx} y={my} textAnchor="middle" dominantBaseline="middle" stroke="#fff" strokeWidth={4} paintOrder="stroke" fontWeight={600} transform={`rotate(${ang} ${mx} ${my})`}>
+                {d.text}
+              </text>
+            </g>
+          )
+        })}
+        {view.callouts.map((c, i) => {
+          const x = tx(c.at[0])
+          const y = ty(c.at[1])
+          const ex = x + c.dir[0] * 34
+          const ey = y - c.dir[1] * 34
+          const right = c.dir[0] >= 0
+          const lx = ex + (right ? 14 : -14)
+          return (
+            <g key={i} stroke={PART} fill={PART} strokeWidth={0.8} fontSize={13} fontFamily="system-ui, sans-serif">
+              <circle cx={x} cy={y} r={1.8} />
+              <polyline points={`${x},${y} ${ex},${ey} ${lx},${ey}`} fill="none" />
+              <text x={lx + (right ? 3 : -3)} y={ey + 4} textAnchor={right ? 'start' : 'end'} stroke="#fff" strokeWidth={4} paintOrder="stroke" fontWeight={600}>
+                {c.text}
+              </text>
+            </g>
+          )
+        })}
+        {view.tags.map((t) => (
+          <g key={t.n} fontSize={10} fontFamily="system-ui, sans-serif" fontWeight={700}>
+            <circle cx={tx(t.at[0])} cy={ty(t.at[1])} r={7} fill="#fff" stroke="#c2412d" strokeWidth={1} />
+            <text x={tx(t.at[0])} y={ty(t.at[1]) + 3.5} textAnchor="middle" fill="#c2412d">
+              {t.n}
+            </text>
+          </g>
+        ))}
+      </svg>
+      <figcaption>{view.name}</figcaption>
+    </figure>
+  )
+}
+
+/** Boxes set into the piece, in the piece's own axes. */
+function partBoxes(group: Placed[], lang: Lang): IsoBox[] {
+  const host = group[0]
+  const toHost = host.built.drawing.clone().multiply(host.world.clone().invert())
+  const out: IsoBox[] = []
+  for (const k of group.slice(1)) {
+    if (k.piece.kind !== 'box') continue
+    const m = toHost.clone().multiply(boxMatrix(k))
+    // the kid's joining face points back at the face it sits on: that's the axis it sticks out along
+    const kid = k.piece
+    const n = faceAxes(kid.openings[0]?.face ?? 'bottom', 2, 2, 2).n.transformDirection(m)
+    const outAxis = [0, 1, 2].reduce((a, c) => (Math.abs(n.getComponent(c)) > Math.abs(n.getComponent(a)) ? c : a), 0)
+    const e = extensionOf(
+      k,
+      group.find((p) => p.piece.id === kid.parentId),
+    )
+    const label = e ? `${extensionTitle(e.face, lang)}: ${extensionSize(e, lang)}` : `${title(kid, lang)}: ${sizeText(kid, lang)}`
+    out.push({ ...boxBounds(kid, m), part: true, outAxis, label })
+  }
+  return out
+}
+
+const GREEN = '#1f8f4e'
+const GREY = '#646d76'
+
+/**
+ * Where a box set into the piece goes: the face it sits on, drawn on its own,
+ * with center lines and the gap from every edge chained across each way.
+ */
+function PlacementSvg({ p, lang }: { p: Placement; lang: Lang }) {
+  const { g, name, closed } = p
+  const W = words(lang)
+  const scale = Math.min(600 / g.du, 160 / g.dv, 24)
+  const fw = g.du * scale
+  const fh = g.dv * scale
+  const L = 62
+  const T = 34
+  const svgW = L + fw + 150
+  const svgH = T + fh + 64
+  const x = (u: number) => L + (u + g.du / 2) * scale
+  const y = (v: number) => T + (g.dv / 2 - v) * scale
+  const r = { x0: x(g.u - g.w / 2), x1: x(g.u + g.w / 2), y0: y(g.v + g.h / 2), y1: y(g.v - g.h / 2) }
+  const color = closed ? GREY : GREEN
+
+  // chain below: gap, box, gap
+  const yb = T + fh + 20
+  const hs = [
+    { a: x(-g.du / 2), b: r.x0, t: g.start },
+    { a: r.x0, b: r.x1, t: g.w, box: true },
+    { a: r.x1, b: x(g.du / 2), t: g.end },
+  ].filter((c) => c.t > 0)
+  // chain at the right: gap, box, gap (labels pushed apart so small gaps stay readable)
+  const xr = L + fw + 20
+  const vs = [
+    { a: y(-g.dv / 2), b: r.y1, t: g.low },
+    { a: r.y1, b: r.y0, t: g.h, box: true },
+    { a: r.y0, b: y(g.dv / 2), t: g.high },
+  ].filter((c) => c.t > 0)
+  const ly = vs.map((c) => (c.a + c.b) / 2 + 4)
+  for (let pass = 0; pass < 20; pass++)
+    for (let i = 1; i < ly.length; i++)
+      if (ly[i - 1] - ly[i] < 14) {
+        const push = (14 - (ly[i - 1] - ly[i])) / 2
+        ly[i - 1] += push
+        ly[i] -= push
+      }
+  return (
+    <figure className="view place">
+      <div className="place-row">
+      <svg width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`} fontFamily="system-ui, sans-serif">
+        <rect x={L} y={T} width={fw} height={fh} fill="#fff" stroke="#111" strokeWidth={1.2} />
+        <rect
+          x={r.x0}
+          y={r.y0}
+          width={r.x1 - r.x0}
+          height={r.y1 - r.y0}
+          fill={closed ? '#eef0f2' : '#e3f3ea'}
+          stroke={color}
+          strokeWidth={1.5}
+          strokeDasharray={closed ? '5 3' : undefined}
+        />
+        {/* center lines of the face */}
+        <g stroke="#9aa3ab" strokeWidth={0.7} strokeDasharray="10 3 2 3">
+          <line x1={x(0)} y1={T - 12} x2={x(0)} y2={T + fh + 8} />
+          <line x1={L - 12} y1={y(0)} x2={L + fw + 8} y2={y(0)} />
+        </g>
+        <text x={x(0)} y={T - 15} textAnchor="middle" fontSize={10} fill="#7a838b">
+          {W.centerLine}
+        </text>
+        <text x={L - 15} y={y(0) + 3} textAnchor="end" fontSize={10} fill="#7a838b">
+          {W.centerLine}
+        </text>
+        <g stroke={BLUE} fill={BLUE} strokeWidth={0.8} fontSize={12}>
+          {hs.map((c, i) => (
+            <g key={i}>
+              <line x1={c.a} y1={T + fh + 3} x2={c.a} y2={yb + 5} strokeWidth={0.5} />
+              <line x1={c.b} y1={T + fh + 3} x2={c.b} y2={yb + 5} strokeWidth={0.5} />
+              <line x1={c.a} y1={yb} x2={c.b} y2={yb} />
+              <line x1={c.a - 3} y1={yb + 3} x2={c.a + 3} y2={yb - 3} />
+              <line x1={c.b - 3} y1={yb + 3} x2={c.b + 3} y2={yb - 3} />
+              <text x={(c.a + c.b) / 2} y={yb + (i % 2 ? 26 : 15)} textAnchor="middle" stroke="none" fontWeight={c.box ? 700 : 500} fill={c.box ? color : BLUE}>
+                {fmtIn(c.t)}
+              </text>
+            </g>
+          ))}
+          {vs.map((c, i) => (
+            <g key={i}>
+              <line x1={L + fw + 3} y1={c.a} x2={xr + 5} y2={c.a} strokeWidth={0.5} />
+              <line x1={L + fw + 3} y1={c.b} x2={xr + 5} y2={c.b} strokeWidth={0.5} />
+              <line x1={xr} y1={c.a} x2={xr} y2={c.b} />
+              <line x1={xr - 3} y1={c.a + 3} x2={xr + 3} y2={c.a - 3} />
+              <line x1={xr - 3} y1={c.b + 3} x2={xr + 3} y2={c.b - 3} />
+              <polyline points={`${xr},${(c.a + c.b) / 2} ${xr + 12},${ly[i] - 4} ${xr + 16},${ly[i] - 4}`} fill="none" strokeWidth={0.5} />
+              <text x={xr + 19} y={ly[i]} stroke="none" fontWeight={c.box ? 700 : 500} fill={c.box ? color : BLUE}>
+                {fmtIn(c.t)}
+              </text>
+            </g>
+          ))}
+        </g>
+      </svg>
+      <SideSvg p={p} lang={lang} />
+      </div>
+      <figcaption>
+        <strong>
+          {W.whereGoes}: {name}
+        </strong>
+        <span>{gapText(g.start, g.end, g.startSide, g.endSide, lang)}</span>
+        <span>{gapText(g.low, g.high, g.lowSide, g.highSide, lang)}</span>
+        <span className="reach">{reachText(p.out, p.sink, p.face, lang)}</span>
+      </figcaption>
+    </figure>
+  )
+}
+
+interface Placement {
+  id: string
+  g: EdgeGaps
+  name: string
+  closed: boolean
+  face: Face
+  /** how far it sticks out of the face, and how far it goes in */
+  out: number
+  sink: number
+  /** the parent box's size straight through that face */
+  parentDepth: number
+}
+
+const depthAlong = (b: Box, f: Face) => (f === 'front' || f === 'back' ? b.l : f === 'left' || f === 'right' ? b.w : b.h)
+
+/**
+ * The same spot seen from the side: the face as a line, a bit of the box
+ * behind it, and the box set on it sticking out, with how far.
+ */
+function SideSvg({ p, lang }: { p: Placement; lang: Lang }) {
+  const es = lang === 'es'
+  const { g } = p
+  const behind = Math.min(p.parentDepth, Math.max(2, p.out * 0.75, p.sink + 1))
+  const span = behind + p.out
+  const s = Math.min(150 / g.dv, 170 / Math.max(0.5, span), 24)
+  const L = 26
+  const T = 40
+  const x0 = L + behind * s // the face
+  const x = (t: number) => x0 + t * s
+  const y = (v: number) => T + (g.dv / 2 - v) * s
+  const W = L + span * s + 70
+  const H = T + g.dv * s + 44
+  const color = p.closed ? GREY : GREEN
+  const by0 = y(g.v + g.h / 2)
+  const by1 = y(g.v - g.h / 2)
+  const yd = Math.min(by0, y(g.dv / 2)) - 16
+  const dim = (a: number, b: number, at: number, text: string, bold: boolean) => (
+    <g stroke={bold ? color : BLUE} fill={bold ? color : BLUE} strokeWidth={0.8}>
+      <line x1={a} y1={at} x2={b} y2={at} />
+      <line x1={a - 3} y1={at + 3} x2={a + 3} y2={at - 3} />
+      <line x1={b - 3} y1={at + 3} x2={b + 3} y2={at - 3} />
+      <text x={(a + b) / 2} y={at - 5} textAnchor="middle" stroke="none" fontSize={13} fontWeight={bold ? 700 : 500}>
+        {text}
+      </text>
+    </g>
+  )
+  return (
+    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} fontFamily="system-ui, sans-serif" className="side">
+      {/* the box it sits on: its face, and a little of it behind (dashed where it carries on) */}
+      <rect x={L} y={y(g.dv / 2)} width={behind * s} height={g.dv * s} fill="#f4f5f6" stroke="none" />
+      <g stroke="#111" strokeWidth={1.2}>
+        <line x1={L} y1={y(g.dv / 2)} x2={x0} y2={y(g.dv / 2)} />
+        <line x1={L} y1={y(-g.dv / 2)} x2={x0} y2={y(-g.dv / 2)} />
+        <line x1={x0} y1={y(g.dv / 2)} x2={x0} y2={y(-g.dv / 2)} strokeWidth={1.8} />
+      </g>
+      {behind < p.parentDepth && <line x1={L} y1={y(g.dv / 2)} x2={L} y2={y(-g.dv / 2)} stroke="#9aa3ab" strokeDasharray="3 3" />}
+      <rect x={x(-p.sink)} y={by0} width={(p.out + p.sink) * s} height={by1 - by0} fill={p.closed ? '#eef0f2' : '#e3f3ea'} stroke={color} strokeWidth={1.5} />
+      {/* extension lines up to the dimension */}
+      <g stroke={color} strokeWidth={0.5}>
+        <line x1={x0} y1={y(g.dv / 2) - 2} x2={x0} y2={yd - 4} />
+        <line x1={x(p.out)} y1={by0 - 2} x2={x(p.out)} y2={yd - 4} />
+        {p.sink > 0 && <line x1={x(-p.sink)} y1={by0 - 2} x2={x(-p.sink)} y2={yd - 4} />}
+      </g>
+      {dim(x0, x(p.out), yd, fmtIn(p.out), true)}
+      {p.sink > 0 && dim(x(-p.sink), x0, yd, fmtIn(p.sink), false)}
+      <text x={x0} y={H - 22} textAnchor="middle" fontSize={10} fill="#7a838b">
+        {es ? `cara: ${sideWord(p.face, lang)}` : `${faceName(p.face).toLowerCase()} face`}
+      </text>
+      <text x={(L + W) / 2} y={H - 6} textAnchor="middle" fontSize={11} fill="#555">
+        {es ? 'De lado: cuánto sale' : 'From the side: how far it sticks out'}
+      </text>
+    </svg>
+  )
+}
+
+/**
+ * Spacers in an opening, looking straight into it: the mouth drawn long side
+ * across the page, every plate where it goes, the distances chained from the
+ * edge, and the plate size written out.
+ */
+function SpacerSvg({ box, o, side, label, lang }: { box: Box; o: Opening; side: (f: Face) => Face; label: string; lang: Lang }) {
+  const notes = spacerNotes(box, o, lang, side)
+  if (!notes) return null
+  const { sp } = notes
+  const es = lang === 'es'
+  const scale = Math.min(620 / sp.long, 90 / sp.across, 20)
+  const fw = sp.long * scale
+  const fh = sp.across * scale
+  const L = 30
+  const T = 30
+  const W = L + fw + 70
+  const yb = T + fh + 18
+  const H = yb + 52
+  const x = (t: number) => L + t * scale // t: inches from the start edge
+  const stops = [0, ...sp.at.map((_, i) => sp.pitch * (i + 1)), sp.long]
+  const bar = Math.max(2.5, scale * 0.06)
+  return (
+    <figure className="view place spacers-view">
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} fontFamily="system-ui, sans-serif">
+        <rect x={L} y={T} width={fw} height={fh} fill="#fff" stroke="#111" strokeWidth={1.2} />
+        {stops.slice(1, -1).map((t, i) => (
+          <g key={i}>
+            <rect x={x(t) - bar / 2} y={T} width={bar} height={fh} fill="#1f2328" />
+            <circle cx={x(t)} cy={T - 11} r={7} fill="#fff" stroke="#1f2328" strokeWidth={0.8} />
+            <text x={x(t)} y={T - 7.5} textAnchor="middle" fontSize={9.5} fontWeight={700} fill="#1f2328">
+              {i + 1}
+            </text>
+          </g>
+        ))}
+        <g stroke={BLUE} fill={BLUE} strokeWidth={0.8} fontSize={11.5}>
+          {stops.slice(1).map((t, i) => {
+            const a = x(stops[i])
+            const b = x(t)
+            return (
+              <g key={i}>
+                <line x1={a} y1={T + fh + 3} x2={a} y2={yb + 5} strokeWidth={0.5} />
+                <line x1={b} y1={T + fh + 3} x2={b} y2={yb + 5} strokeWidth={0.5} />
+                <line x1={a} y1={yb} x2={b} y2={yb} />
+                <line x1={a - 3} y1={yb + 3} x2={a + 3} y2={yb - 3} />
+                <line x1={b - 3} y1={yb + 3} x2={b + 3} y2={yb - 3} />
+                <text x={(a + b) / 2} y={yb + (b - a < 44 && i % 2 ? 26 : 14)} textAnchor="middle" stroke="none">
+                  {fmtIn(t - stops[i])}
+                </text>
+              </g>
+            )
+          })}
+          {/* overall, under the chain */}
+          <line x1={x(0)} y1={yb + 34} x2={x(sp.long)} y2={yb + 34} />
+          <line x1={x(0) - 3} y1={yb + 37} x2={x(0) + 3} y2={yb + 31} />
+          <line x1={x(sp.long) - 3} y1={yb + 37} x2={x(sp.long) + 3} y2={yb + 31} />
+          <text x={(x(0) + x(sp.long)) / 2} y={yb + 48} textAnchor="middle" stroke="none" fontWeight={600}>
+            {fmtIn(sp.long)}
+          </text>
+          {/* across the mouth: the plate's length */}
+          <line x1={L + fw + 16} y1={T} x2={L + fw + 16} y2={T + fh} />
+          <line x1={L + fw + 13} y1={T + 3} x2={L + fw + 19} y2={T - 3} />
+          <line x1={L + fw + 13} y1={T + fh + 3} x2={L + fw + 19} y2={T + fh - 3} />
+          <text x={L + fw + 22} y={T + fh / 2 + 4} stroke="none">
+            {fmtIn(sp.across)}
+          </text>
+        </g>
+        <text x={L} y={T - 6} fontSize={10} fill="#7a838b">
+          ← {sideWord(notes.from, lang)}
+        </text>
+      </svg>
+      <figcaption>
+        <strong>
+          {es ? 'Separadores' : 'Spacers'}: {label}
+        </strong>
+        <span>{notes.plate}</span>
+        <span>{notes.spacing}</span>
+        <small>{es ? 'Mirando de frente a la boca' : 'Looking straight into the opening'}</small>
+      </figcaption>
+    </figure>
+  )
+}
+
+/** Every opening in the piece (its collars included) that has spacers, with how to name it. */
+function spacerOpenings(group: Placed[], lang: Lang) {
+  const es = lang === 'es'
+  const host = group[0].piece
+  const out: { key: string; box: Box; o: Opening; side: (f: Face) => Face; label: string }[] = []
+  if (host.kind === 'box')
+    for (const o of host.openings) if (o.spacers) out.push({ key: o.id, box: host, o, side: (f) => f, label: `${openingLabel(host, o, lang)} · ${faceName(o.face, lang)}` })
+  for (const e of extensions(group))
+    for (const o of e.kid.openings)
+      if (o.spacers) {
+        const t = extensionTitle(e.face, lang)
+        const where = o.face === e.end ? (es ? 'punta' : 'end') : faceName(e.side(o.face), lang).toLowerCase()
+        out.push({ key: o.id, box: e.kid, o, side: e.side, label: `${t}, ${where}` })
+      }
+  return out
+}
+
+/** The extensions in this piece (boxes set into it), each with the box it comes out of. */
+function extensions(group: Placed[]): Extension[] {
+  const out: Extension[] = []
+  for (const k of group.slice(1)) {
+    const e = extensionOf(
+      k,
+      group.find((p) => p.piece.id === k.piece.parentId),
+    )
+    if (e) out.push(e)
+  }
+  return out
+}
+
+/** Where each extension goes, for its drawing. */
+function placements(group: Placed[], lang: Lang): Placement[] {
+  return extensions(group).map((e) => ({
+    id: e.kid.id,
+    g: e.gaps,
+    name: `${extensionTitle(e.face, lang).toLowerCase()} (${extensionSize(e, lang)})`,
+    closed: e.closed,
+    face: e.face,
+    out: e.out,
+    sink: e.sink,
+    parentDepth: depthAlong(e.parent, e.face),
+  }))
+}
+
+/**
+ * The piece's details as one piece: the hole an extension comes out of says
+ * all about the extension, then the extension's own end and sides follow.
+ */
+function pieceRows(group: Placed[], lang: Lang): [string, string][] {
+  const host = group[0].piece
+  const exts = extensions(group)
+  const byHole = new Map(exts.map((e) => [e.hole.id, e]))
+  const joint = (o: Opening) => {
+    const e = byHole.get(o.id)
+    return e ? extensionJointText(e, lang) : undefined
+  }
+  const rows = specRows(host, lang, { joint })
+  const extra = exts.flatMap((e) => extensionRows(e, gaugeOf(host), lang, joint))
+  const at = rows.findIndex(([k]) => k === words(lang).gauge)
+  rows.splice(at < 0 ? rows.length : at, 0, ...extra)
+  return rows
+}
+
+function PieceCard({ group, lang }: { group: Placed[]; lang: Lang }) {
+  const pl = group[0]
+  const W = words(lang)
+  const { views, iso } = useMemo(() => {
+    const joints = new Map<string, boolean>()
+    for (const k of group.slice(1)) if (k.piece.kind === 'box' && k.piece.parentId === pl.piece.id) joints.set(k.piece.parentPort, !!k.piece.openings[0]?.blank)
+    const built = mergedBuilt(group)
+    return { views: drawViews(pl.piece, built, joints, lang), iso: isoView(pl.piece, built, partBoxes(group, lang), lang, new Set(joints.keys())) }
+  }, [group, pl, lang])
+  const scale = Math.min(
+    ...views.map((v) => Math.min(BOX_W / Math.max(1e-3, v.maxX - v.minX), BOX_H / Math.max(1e-3, v.maxY - v.minY))),
+    12,
+  )
+  return (
+    <article className="card">
+      <header>
+        <span className="mark big">{pl.mark}</span>
+        <div>
+          <h3>{title(pl.piece, lang)}</h3>
+          <p>{sizeText(pl.piece, lang)}</p>
+        </div>
+        <div className="qty">
+          {pl.piece.qty} {pl.piece.qty === 1 ? W.pc : W.pcs} · {W.gauge.toLowerCase()} {gaugeOf(pl.piece)}
+        </div>
+      </header>
+      <IsoSvg view={iso} />
+      {placements(group, lang).map((p) => (
+        <PlacementSvg key={p.id} p={p} lang={lang} />
+      ))}
+      {spacerOpenings(group, lang).map((s) => (
+        <SpacerSvg key={s.key} box={s.box} o={s.o} side={s.side} label={s.label} lang={lang} />
+      ))}
+      <div className="views">
+        {views.map((v) => (
+          <ViewSvg key={v.name} view={v} scale={scale} open={W.open} />
+        ))}
+      </div>
+      <table className="spec">
+        <tbody>
+          {pieceRows(group, lang).map(([k, v]) => (
+            <tr key={k}>
+              <th>{k}</th>
+              <td>{v}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </article>
+  )
+}
+
+export function ShopSheet({ design, placed, settings, snapshot, onSettings, onBack }: Props) {
+  const groups = useMemo(() => shopPieces(placed), [placed])
+  const list = groups.map((g) => g[0])
+  const lang: Lang = settings.lang ?? 'en'
+  const W = words(lang)
+  const [now] = useState(() => new Date())
+  const today = now.toLocaleDateString(lang === 'es' ? 'es' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric' })
+  return (
+    <div className="shop">
+      <div className="shop-bar no-print">
+        <button onClick={onBack}>← Back to design</button>
+        <input placeholder="Your company (printed on the sheet)" value={settings.company} onChange={(e) => onSettings({ ...settings, company: e.target.value })} />
+        <input placeholder="Phone" value={settings.phone} onChange={(e) => onSettings({ ...settings, phone: e.target.value })} />
+        <div className="seg" role="group" aria-label="Sheet language">
+          {LANGS.map((l) => (
+            <button key={l.id} className={lang === l.id ? 'on' : ''} onClick={() => onSettings({ ...settings, lang: l.id })}>
+              {l.name}
+            </button>
+          ))}
+        </div>
+        <button className="primary" onClick={() => window.print()}>
+          Print / Save PDF
+        </button>
+      </div>
+
+      <div className="sheet">
+        <header className="sheet-head">
+          <div>
+            <small className="kicker">{W.takeoffFor}</small>
+            <h1>{design.name}</h1>
+            {design.job && <p>{design.job}</p>}
+          </div>
+          <div className="right">
+            {settings.company && <strong>{settings.company}</strong>}
+            {settings.phone && <span>{settings.phone}</span>}
+            <span>{today}</span>
+          </div>
+        </header>
+
+        {snapshot && (
+          <section className="assembly">
+            <img src={snapshot} alt="Assembly" />
+            <p>
+              {list.length > 1 ? W.marksNote : ''}
+              {W.sheetNote}
+            </p>
+          </section>
+        )}
+
+        <section>
+          <h2>{W.cutList}</h2>
+          <table className="parts">
+            <thead>
+              <tr>
+                <th>{W.mark}</th>
+                <th>{W.piece}</th>
+                <th>{W.size}</th>
+                <th>{W.gauge}</th>
+                <th>{W.qty}</th>
+                <th>{W.notes}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map(([pl, ...parts]) => (
+                <tr key={pl.piece.id}>
+                  <td>
+                    <span className="mark">{pl.mark}</span>
+                  </td>
+                  <td>
+                    {title(pl.piece, lang)}
+                    {extensions([pl, ...parts]).map((e) => (
+                      <small key={e.kid.id} className="part-of">
+                        + {extensionTitle(e.face, lang).toLowerCase()}: {extensionSize(e, lang)}
+                        {e.closed ? ` (${W.closedOff})` : ''}
+                      </small>
+                    ))}
+                  </td>
+                  <td>{sizeText(pl.piece, lang)}</td>
+                  <td>{gaugeOf(pl.piece)}</td>
+                  <td>{pl.piece.qty}</td>
+                  <td>{pl.piece.notes}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+
+        {groups.map((g) => (
+          <PieceCard key={g[0].piece.id} group={g} lang={lang} />
+        ))}
+      </div>
+    </div>
+  )
+}
