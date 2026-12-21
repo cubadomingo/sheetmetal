@@ -355,7 +355,7 @@ function BoxFields({
           )
         })}
       </div>
-      {!p.parentId && !shape?.on && <p className="hint">Or drag the orange arrows on the box to stretch it.</p>}
+      {!p.parentId && !shape?.on && <p className="hint">Or use Push/Pull (P) on a face of the box.</p>}
       {shape && <ShapeCard p={p} shape={shape} onChange={onChange} />}
       {!isShaped(p) && (
       <div className="bends">

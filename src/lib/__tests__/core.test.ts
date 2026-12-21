@@ -9,7 +9,8 @@ import { addPiece, mergedBuilt, mountBox, place, shopPieces, updatePiece } from 
 import { boxBounds, drawViews, isoView, reach } from '../drawing'
 import { extensionJointText, extensionSize, gapText, reachText, spacerNotes, specRows, sizeText, title } from '../defaults'
 import { extensionOf, extensionSizeLabels } from '../extension'
-import { isShaped, isValid, outlineOf, sideSpans, wallNormal, wallSize, walls, withOutline } from '../outline'
+import { isShaped, isValid, outlineOf, sideSpans, wallNormal, wallSize, walls, withOutline, type Pt2 } from '../outline'
+import { boxFromOutline, faceRect, grabAt, notchOut, parseTyped, penLength, penPoint, pullHeight, pushWall, rectFrom, rectOnFace, topRectOutline } from '../tools'
 
 const pos = (m: THREE.Matrix4) => new THREE.Vector3().setFromMatrixPosition(m)
 const fwd = (m: THREE.Matrix4) => new THREE.Vector3(0, 0, 1).transformDirection(m)
@@ -575,5 +576,74 @@ describe('custom shapes', () => {
     expect(onCutWall(b, new THREE.Vector3(17, 0, 11))).toBe(true)
     expect(onCutWall(b, new THREE.Vector3(0, 0, 15))).toBe(false)
     expect(faceAt(b, new THREE.Vector3(0, 0, 15))).toBe('front')
+  })
+})
+
+describe('drawing tools', () => {
+  it('reads typed sizes', () => {
+    expect(parseTyped('48,36')).toEqual([48, 36])
+    expect(parseTyped("4' x 2'6")).toEqual([48, 30])
+    expect(parseTyped('12 1/2')).toEqual([12.5])
+    expect(parseTyped('abc')).toBeNull()
+  })
+
+  it('pulls a flat rectangle into a box on the floor', () => {
+    const b = boxFromOutline(rectFrom([10, 5], [58, 41]), 0, 12)
+    expect([b.w, b.h, b.l]).toEqual([48, 12, 36])
+    expect(b.pos).toEqual([34, 6, 23])
+    expect(b.outline).toBeUndefined()
+  })
+
+  it('keeps a pen outline as a custom shape', () => {
+    const L: Pt2[] = [
+      [0, 0],
+      [48, 0],
+      [48, 18],
+      [24, 18],
+      [24, 36],
+      [0, 36],
+    ]
+    const b = boxFromOutline(L, 0, 10)
+    expect(isShaped(b)).toBe(true)
+    expect(b.outline![0]).toEqual([-24, -18])
+  })
+
+  it('pushes a wall out and the box follows', () => {
+    const b = newBox(40, 10, 30)
+    const g = grabAt(b, new THREE.Vector3(20, 0, 3))
+    expect(g).toMatchObject({ kind: 'wall', face: 'right' })
+    const pts = pushWall(b, (g as { i: number }).i, 6)!
+    const { box } = withOutline(b, pts)
+    expect(box.w).toBe(46)
+    expect(box.outline).toBeUndefined()
+    // pushed in past the far side folds it: refused
+    expect(pushWall(b, (g as { i: number }).i, -41)).toBeNull()
+  })
+
+  it('pulls the top up, the bottom stays', () => {
+    const b = newBox(40, 10, 30)
+    expect(grabAt(b, new THREE.Vector3(1, 5, 2))).toEqual({ kind: 'top' })
+    expect(pullHeight(b, 'top', 4)).toEqual({ h: 14, dy: 2 })
+    expect(pullHeight(b, 'bottom', -12)).toBeNull()
+  })
+
+  it('a rectangle pushed through the top notches the corner', () => {
+    const b = newBox(48, 12, 36)
+    // drawn on the top over the front-right quarter (top face: u = x, v = -z)
+    const r = faceRect('top', [0, 0], [24, -18])
+    expect(rectOnFace(b, r)).toBe(true)
+    const out = notchOut(b, topRectOutline(r))!
+    expect(out).toHaveLength(6)
+    const { box } = withOutline(b, out)
+    expect([box.w, box.l]).toEqual([48, 36])
+    expect(isShaped(box)).toBe(true)
+    // a cut in the middle would leave a hole: refused
+    expect(notchOut(b, rectFrom([-2, -2], [2, 2]))).toBeNull()
+  })
+
+  it('locks the pen straight and takes a typed length', () => {
+    expect(penPoint([0, 0], [20, 1])).toEqual({ pt: [20, 0], locked: 'x' })
+    expect(penPoint([0, 0], [10, 10]).locked).toBeNull()
+    expect(penLength([0, 0], [3, 4], 10)).toEqual([6, 8])
   })
 })

@@ -6,7 +6,8 @@ Open source under [MIT-0](LICENSE). It runs entirely in the browser; nothing is 
 
 ## What it does
 
-- **Design one piece at a time.** Type a box size (`7'` x `2'` x `3'`), then drag the arrows on its faces to stretch it or type exact sizes.
+- **Draw it yourself, like SketchUp.** A tool bar down the left: **Rectangle** (R) and **Pen** (L) draw a flat outline on the floor, then you move up (or type the height) and it pulls into a box. **Push/Pull** (P) moves any face in or out. A rectangle drawn on a box face and pulled out is a box merged on (one piece for the shop); pushed down through the top it cuts a notch. **Rect hole** (H) and **Round hole** (C) draw openings right on a face. While you draw, type sizes (`48,36`, `12`, `2'6`) and Enter for exact numbers. **Top** looks straight down for drawing flat; **3D** goes back.
+- **Design one piece at a time.** Draw it, or type exact sizes in the panel on the right.
 - **Custom shapes.** Edit shape shows the box from the top as dots on its corners: drag a corner, or click the + on a side to add a corner there and drag it in or out. That makes L's, notches, angled and cut corners; you can also type where a corner goes. The shop sheet gets the outline from the top with every side's length (angled sides also say how far they cut each way).
 - **Open or closed faces.** Click any face and set it open or closed (with an optional collar, and a flange turned in as a lip or out past the box); open faces show open in 3D and are marked OPEN on the shop drawings.
 - **Spacers.** Type how many spacers go in a long opening and they space themselves evenly: flat plates set on edge inside, so thin metal doesn't bow.
@@ -41,6 +42,8 @@ corepack pnpm build
 | `src/lib/boxedit.ts` | Stretching boxes, keeping openings on their faces, shop layout of openings |
 | `src/lib/defaults.ts` | New pieces, presets, default gauges, text for lists and sheets |
 | `src/lib/drawing.ts` | Line drawings for the shop sheet: face views and the isometric (hidden lines removed) |
+| `src/lib/tools.ts` | Drawing tool math: outlines to boxes, push/pull, notches, typed sizes |
+| `src/components/ToolLayer.tsx` | The drawing tools on the 3D view: clicks, previews, the measurement box |
 | `src/lib/outline.ts` | Custom shapes: a box's outline from the top, its walls, fitting the box to it |
 | `src/lib/extension.ts` | Collars: a box set into another, described from the piece it comes out of |
 | `src/lib/i18n.ts` | Shop sheet words in English and Spanish |

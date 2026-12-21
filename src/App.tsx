@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { addPiece, duplicatePiece, insertTransition, openPorts, place, portOf, removePiece, updatePiece, type Target } from './lib/assembly'
 import {
   exampleDesign,
-  newBox,
   newBoot,
   newCap,
   newDesign,
@@ -18,7 +17,6 @@ import {
   round,
   roundFor,
   setInlet,
-  extensionSize,
   sizeText,
   title,
 } from './lib/defaults'
@@ -26,11 +24,13 @@ import { boxMatrix, clampOpening, fromLayout, reshapeBox } from './lib/boxedit'
 import { isValid, outlineOf, simplify } from './lib/outline'
 import { deleteDesign, download, exportFile, importFile, loadCurrent, loadDesigns, loadSettings, safeName, saveDesign, saveSettings } from './lib/storage'
 import type { Box, Design, Face, Piece, Profile, Settings } from './lib/types'
-import { parseIn } from './lib/units'
+
 import { Inspector } from './components/Inspector'
 import { ShopSheet } from './components/ShopSheet'
 import { extensionOf } from './lib/extension'
 import { Viewport, type Placing, type ViewportApi } from './components/Viewport'
+import type { Phase, Status, ToolHooks } from './components/ToolLayer'
+import type { Tool } from './lib/tools'
 
 type Maker = { label: string; hint: string; make: (port: Profile | null) => Piece }
 
@@ -58,39 +58,47 @@ const ATTACH: Maker[] = [
   { label: 'End cap', hint: 'Closes it', make: (p) => newCap(p ?? round(8)) },
 ]
 
-/** Width, height, depth typed for a new box. */
-function BoxForm({ onMake }: { onMake: (w: number, h: number, l: number) => void }) {
-  const [vals, setVals] = useState(['84', '24', '36'])
-  const nums = vals.map((v) => parseIn(v))
-  const ok = nums.every((n) => n !== null && n >= 0.25)
+const TOOLS: { id: Tool; label: string; key: string }[] = [
+  { id: 'select', label: 'Select', key: 'Space' },
+  { id: 'rect', label: 'Rectangle', key: 'R' },
+  { id: 'pen', label: 'Pen', key: 'L' },
+  { id: 'pull', label: 'Push/Pull', key: 'P' },
+  { id: 'hole', label: 'Rect hole', key: 'H' },
+  { id: 'round', label: 'Round hole', key: 'C' },
+]
+const TOOL_KEYS: Record<string, Tool> = { ' ': 'select', v: 'select', r: 'rect', l: 'pen', p: 'pull', h: 'hole', c: 'round' }
+
+function ToolIcon({ id }: { id: Tool }) {
+  const p = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinejoin: 'round' as const, strokeLinecap: 'round' as const }
   return (
-    <form
-      className="box-form"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (ok) onMake(nums[0]!, nums[1]!, nums[2]!)
-      }}
-    >
-      <div className="row3">
-        {['Width', 'Height', 'Depth'].map((label, i) => (
-          <label key={label} className="field">
-            <span>{label}</span>
-            <input
-              value={vals[i]}
-              inputMode="decimal"
-              className={nums[i] === null ? 'bad' : ''}
-              onChange={(e) => setVals((v) => v.map((x, j) => (j === i ? e.target.value : x)))}
-            />
-          </label>
-        ))}
-      </div>
-      <button className="primary" disabled={!ok}>
-        Make box / plenum
-      </button>
-      <small className="hint">Inches. 7' or 84 both work. Stretch it and add openings after.</small>
-    </form>
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden>
+      {id === 'select' && <path {...p} d="M5 3l13 8-6 1.5L9 19z" />}
+      {id === 'rect' && <rect {...p} x="3.5" y="6" width="17" height="12" />}
+      {id === 'pen' && <path {...p} d="M4 19l4-12 8 3 4 9zM4 19h16" />}
+      {id === 'pull' && (
+        <>
+          <path {...p} d="M4 15l8 4 8-4-8-4z" />
+          <path {...p} d="M12 13V3M8.5 6.5L12 3l3.5 3.5" />
+        </>
+      )}
+      {id === 'hole' && (
+        <>
+          <rect {...p} x="3" y="4" width="18" height="16" />
+          <rect {...p} x="8" y="9" width="8" height="6" strokeDasharray="2 2" />
+        </>
+      )}
+      {id === 'round' && (
+        <>
+          <rect {...p} x="3" y="4" width="18" height="16" />
+          <circle {...p} cx="12" cy="12" r="4" strokeDasharray="2 2" />
+        </>
+      )}
+    </svg>
   )
 }
+
+/** Typing a number while a tool is going: these keys go to the measurement box. */
+const TYPED = /^[0-9.,/'"xX\- ]$/
 
 export default function App() {
   const [design, setDesign] = useState<Design>(() => loadCurrent())
@@ -100,6 +108,14 @@ export default function App() {
   const [selOpening, setSelOpening] = useState<string | null>(null)
   const [selFace, setSelFace] = useState<Face | null>(null)
   const [placing, setPlacing] = useState<Placing>(null)
+  const [tool, setTool] = useState<Tool>('select')
+  const [status, setStatus] = useState<Status | null>(null)
+  const [typedBuf, setTypedBuf] = useState('')
+  const [fitOpen, setFitOpen] = useState(false)
+  const toolHooks = useRef<ToolHooks>({ typed: null, cancel: null })
+  const onHooks = useCallback((h: ToolHooks) => {
+    toolHooks.current = h
+  }, [])
   // shape editing belongs to one box: picking another turns it off
   const [shapeFor, setShapeFor] = useState<string | null>(null)
   const [cornerOf, setCornerOf] = useState<{ id: string; i: number } | null>(null)
@@ -215,6 +231,35 @@ export default function App() {
     [design],
   )
 
+  /** A design changed by a tool: live while you move (one undo step for all of it), then set or put back. */
+  const editDesign = useCallback(
+    (next: Design, phase: Phase) => {
+      if (phase === 'live') {
+        if (!dragBase.current) dragBase.current = design
+        setDesign(next)
+        return
+      }
+      const base = dragBase.current ?? design
+      dragBase.current = null
+      if (phase === 'cancel') {
+        setDesign(base)
+        return
+      }
+      setDesign(next)
+      setPast((p) => [...p.slice(-99), base])
+      setFuture([])
+    },
+    [design],
+  )
+
+  const pickTool = (t: Tool) => {
+    setTool(t)
+    setTypedBuf('')
+    setPlacing(null)
+    setFitOpen(false)
+    setShapeFor(null)
+  }
+
   const placeOpening = (pieceId: string, face: Face, u: number, v: number) => {
     if (!placing) return
     const o =
@@ -306,6 +351,48 @@ export default function App() {
     setDesign(updatePiece(design, pl.piece.id, (p) => reshapeBox(p as Box, boxMatrix(pl), pts)))
   }, [design, placed, selected])
 
+  // while a tool is going, numbers you type go to the measurement box; letters pick tools
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement
+      if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return
+      const stop = () => {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+      }
+      if (tool !== 'select') {
+        if (e.key === 'Enter') {
+          if (toolHooks.current.typed?.(typedBuf)) setTypedBuf('')
+          stop()
+          return
+        }
+        if (e.key === 'Backspace' && typedBuf) {
+          setTypedBuf((b) => b.slice(0, -1))
+          stop()
+          return
+        }
+        if (TYPED.test(e.key) && (typedBuf || e.key !== ' ')) {
+          setTypedBuf((b) => b + e.key)
+          stop()
+          return
+        }
+        if (e.key === 'Escape') {
+          if (typedBuf) setTypedBuf('')
+          else if (!toolHooks.current.cancel?.()) pickTool('select')
+          stop()
+          return
+        }
+      }
+      const t = TOOL_KEYS[e.key.toLowerCase()]
+      if (t && !typedBuf && mode === 'design') {
+        pickTool(t)
+        stop()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  })
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
@@ -329,6 +416,7 @@ export default function App() {
         else select(null)
       }
       else if (e.key === 'f') api.current?.fit()
+      else if (e.key === 't') api.current?.view('top')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -453,68 +541,63 @@ export default function App() {
         />
       </header>
 
-      <aside className="left">
-        {targetPort && (
-          <>
-            <h4>Add onto the selected opening</h4>
-            <p className="hint">{profileText(targetPort.profile)}. A different size or shape gets a transition between them automatically.</p>
-            <div className="palette">
-              {ATTACH.map((m) => (
-                <button key={m.label} onClick={() => attach(m)}>
-                  <strong>{m.label}</strong>
-                  <small>{m.hint}</small>
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-
-        <h4>New box / plenum</h4>
-        <BoxForm onMake={(w, h, l) => makeNew({ ...newBox(w, h, l), name: 'Plenum' })} />
-
-        <h4>Other new pieces</h4>
-        <div className="palette">
-          {NEW_PIECES.map((m) => (
-            <button key={m.label} onClick={() => makeNew(m.make(null))}>
-              <strong>{m.label}</strong>
-              <small>{m.hint}</small>
-            </button>
-          ))}
-        </div>
-
-        <h4>Pieces in this design</h4>
-        <ol className="parts-list">
-          {[...placed.values()]
-            .filter((pl) => pl.root === pl.piece.id)
-            .map((pl) => {
-              // a box set into this piece is part of it: listed inside its entry, not as a piece of its own
-              const exts = [...placed.values()].filter((k) => k.root === pl.piece.id && k.piece.id !== pl.piece.id)
-              return (
-                <li key={pl.piece.id} className={exts.length ? 'with-ext' : ''}>
-                  <button className={pl.piece.id === selected ? 'on' : ''} onClick={() => select(pl.piece.id)}>
-                    <span className="mark">{pl.mark}</span>
-                    <span className="pl-text">
-                      <strong>{title(pl.piece)}</strong>
-                      <small>{sizeText(pl.piece)}</small>
-                    </span>
-                    {pl.mismatch && <span className="dot" title="Size doesn't match its joint" />}
-                  </button>
-                  {exts.map((k) => {
-                    const e = extensionOf(k, k.piece.parentId ? placed.get(k.piece.parentId) : undefined)
-                    return (
-                      <button key={k.piece.id} className={`ext${k.piece.id === selected ? ' on' : ''}`} onClick={() => select(k.piece.id)}>
-                        <span className="pl-text">
-                          <strong>+ {title(k.piece).toLowerCase()}</strong>
-                          <small>{e ? extensionSize(e) : sizeText(k.piece)}</small>
-                        </span>
+      <aside className="left tools">
+        {TOOLS.map((t) => (
+          <button key={t.id} className={tool === t.id ? 'on' : ''} title={`${t.label} (${t.key})`} onClick={() => pickTool(t.id)}>
+            <ToolIcon id={t.id} />
+            <span>{t.label}</span>
+            <kbd>{t.key}</kbd>
+          </button>
+        ))}
+        <hr />
+        <div className="fit-wrap">
+          <button className={`fit-btn${fitOpen ? ' on' : ''}${targetPort ? ' hot' : ''}`} onClick={() => setFitOpen((o) => !o)} title="Transitions, elbows, boots, duct, caps">
+            <strong>+</strong>
+            <span>Fitting</span>
+          </button>
+          {fitOpen && (
+            <div className="fit-menu">
+              {targetPort ? (
+                <>
+                  <h4>Onto the selected opening</h4>
+                  <p className="hint">{profileText(targetPort.profile)}. A different size or shape gets a transition between them automatically.</p>
+                  <div className="palette">
+                    {ATTACH.map((m) => (
+                      <button
+                        key={m.label}
+                        onClick={() => {
+                          attach(m)
+                          setFitOpen(false)
+                        }}
+                      >
+                        <strong>{m.label}</strong>
+                        <small>{m.hint}</small>
                       </button>
-                    )
-                  })}
-                </li>
-              )
-            })}
-          {!design.pieces.length && <li className="empty">Nothing yet. Make a box above or pick a piece.</li>}
-        </ol>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <p className="hint">Pick an opening first to put a fitting on it, or start a new piece on its own:</p>
+              )}
+              <h4>New piece</h4>
+              <div className="palette">
+                {NEW_PIECES.map((m) => (
+                  <button
+                    key={m.label}
+                    onClick={() => {
+                      makeNew(m.make(null))
+                      setFitOpen(false)
+                      setTool('select')
+                    }}
+                  >
+                    <strong>{m.label}</strong>
+                    <small>{m.hint}</small>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       </aside>
 
       <main className="stage">
@@ -531,6 +614,10 @@ export default function App() {
           onSelect={select}
           onSelectOpening={selectOpening}
           onEditBox={editBox}
+          tool={mode === 'design' ? tool : 'select'}
+          onDesign={editDesign}
+          onStatus={setStatus}
+          onHooks={onHooks}
           shapeEdit={shapeEdit}
           selCorner={selCorner}
           onSelectCorner={(i) => setCornerOf(selected && i !== null ? { id: selected, i } : null)}
@@ -543,6 +630,12 @@ export default function App() {
         <div className="stage-tools">
           <button onClick={() => api.current?.fit()} title="Fit (F)">
             Fit
+          </button>
+          <button onClick={() => api.current?.view('top')} title="Look straight down: easiest for drawing flat (T)">
+            Top
+          </button>
+          <button onClick={() => api.current?.view('3d')} title="Back to the 3D view">
+            3D
           </button>
           <label className="check">
             <input type="checkbox" checked={present} onChange={(e) => setPresent(e.target.checked)} />
@@ -557,6 +650,17 @@ export default function App() {
             Piece numbers
           </label>
         </div>
+        {tool !== 'select' && status && (
+          <div className="statusbar">
+            <span className="status-hint">{status.hint}</span>
+            {status.label && (
+              <span className={`vcb${typedBuf ? ' typing' : ''}`}>
+                <span>{status.label}</span>
+                <output>{typedBuf || status.value || ''}</output>
+              </span>
+            )}
+          </div>
+        )}
         {mismatches > 0 && (
           <div className="stage-warn">
             {mismatches} joint{mismatches > 1 ? 's' : ''} don't match in size (shown red).
@@ -627,27 +731,48 @@ export default function App() {
           />
         ) : (
           <div className="help">
-            <h4>How it works</h4>
+            <h4>Pieces in this design</h4>
+            <ol className="parts-list">
+              {[...placed.values()]
+                .filter((pl) => pl.root === pl.piece.id)
+                .map((pl) => (
+                  <li key={pl.piece.id}>
+                    <button onClick={() => select(pl.piece.id)}>
+                      <span className="mark">{pl.mark}</span>
+                      <span className="pl-text">
+                        <strong>{title(pl.piece)}</strong>
+                        <small>{sizeText(pl.piece)}</small>
+                      </span>
+                      {pl.mismatch && <span className="dot" title="Size doesn't match its joint" />}
+                    </button>
+                  </li>
+                ))}
+              {!design.pieces.length && <li className="empty">Nothing yet. Draw something.</li>}
+            </ol>
+            <h4>How to draw</h4>
             <ol>
               <li>
-                Type a size under <strong>New box / plenum</strong> (like 84 x 24 x 36) and make it. Or pick a transition, boot or
-                other piece.
+                <strong>Rectangle</strong> (R): click a corner on the floor, click the opposite corner. Then move up and click: it pulls into a box. Or type{' '}
+                <code>48,36</code> Enter, then the height and Enter.
               </li>
               <li>
-                Click the piece. Drag the orange arrows to stretch it, or type exact sizes on the right. <b>Edit shape</b> lets you drag its corners and add corners for an L, a notch or a cut corner.
+                <strong>Pen</strong> (L): click every corner of any shape on the floor (an L, an angle). Click the first dot to close it, then pull it up.
               </li>
-              <li>Click a face to pick it, then set it open or closed on the right. Open faces show open: the inside of the metal is teal, the outside grey.</li>
               <li>
-                <strong>+ Round</strong> or <strong>+ Rect</strong>, then click a face to cut an opening there. Drag an opening to
-                slide it; its distances from the edges show as you go.
+                <strong>Push/Pull</strong> (P): click any face of a box, move, click. It stretches the box that way; type a number for an exact move.
               </li>
-              <li>Each piece is its own part. To hang a transition or boot on an opening, click the opening and pick it on the left.</li>
               <li>
-                <strong>Client view</strong> shows the sizes for a clean picture; <strong>Export image</strong> saves it.{' '}
-                <strong>Shop sheet</strong> gives the fabricator dimensioned drawings of every piece. Print it or save a PDF.
+                Draw a <strong>rectangle on a box face</strong> and pull it out: a box merged on, one piece for the shop. On the top, push it down
+                through: a notch.
+              </li>
+              <li>
+                <strong>Rect hole</strong> (H) and <strong>Round hole</strong> (C): draw the opening right on a face.
+              </li>
+              <li>
+                <strong>Select</strong> (Space): click a piece to set faces open or closed, gauge, notes. Drag a hole to slide it.
               </li>
             </ol>
-            <p className="hint">Drag to orbit, right-drag to pan, scroll to zoom. Ctrl+Z undoes. Designs save in this browser.</p>
+            <p className="hint">Drag to turn the view (even while drawing), right-drag to pan, scroll to zoom. Esc stops. Ctrl+Z undoes. Designs save in this browser.</p>
           </div>
         )}
       </aside>

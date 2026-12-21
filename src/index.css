@@ -74,8 +74,8 @@ textarea {
 .app {
   height: 100vh;
   display: grid;
-  grid-template-columns: 250px 1fr 300px;
-  grid-template-rows: 52px 1fr;
+  grid-template-columns: 84px 1fr 300px;
+  grid-template-rows: 52px minmax(0, 1fr);
   grid-template-areas: 'top top top' 'left stage right';
 }
 .top {
@@ -258,6 +258,8 @@ h4 {
   grid-area: stage;
   position: relative;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 .stage-tools {
   position: absolute;
@@ -835,4 +837,129 @@ table {
 }
 .shape-card .hint {
   margin: 6px 0 0;
+}
+
+/* Tool bar: the drawing tools down the left */
+.left.tools {
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: visible;
+  position: relative;
+  z-index: 5;
+}
+.tools > button,
+.fit-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 2px 5px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.15;
+  width: 100%;
+}
+.tools > button kbd {
+  font: 600 9.5px system-ui, sans-serif;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 0 3px;
+}
+.tools > button.on,
+.fit-btn.on {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+.tools > button.on kbd {
+  color: #dbe6f5;
+  border-color: #6f92c4;
+}
+.tools hr {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 6px 0;
+}
+.fit-wrap {
+  position: relative;
+}
+.fit-btn strong {
+  font-size: 20px;
+  line-height: 1;
+}
+.fit-btn.hot:not(.on) {
+  border-color: #22a559;
+  box-shadow: 0 0 0 1px #22a559;
+}
+.fit-menu {
+  position: absolute;
+  left: calc(100% + 8px);
+  top: 0;
+  width: 300px;
+  max-height: 80vh;
+  overflow: auto;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px #0002;
+  padding: 12px;
+}
+.fit-menu .palette {
+  margin-bottom: 12px;
+}
+
+/* Status line and measurement box at the bottom of the 3D view */
+.statusbar {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: none;
+}
+.status-hint {
+  flex: 1;
+  background: #ffffffee;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: #1f2328;
+}
+.vcb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.vcb output {
+  min-width: 90px;
+  font: 600 15px ui-monospace, monospace;
+  color: #1f2328;
+}
+.vcb.typing {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 2px #1d4f9133;
+}
+.vcb.typing output {
+  color: var(--blue);
+}
+body.drawing canvas {
+  cursor: crosshair;
+}
+.help code {
+  background: #eef1f4;
+  padding: 0 3px;
+  border-radius: 3px;
 }

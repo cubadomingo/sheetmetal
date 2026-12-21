@@ -5,7 +5,7 @@ import * as THREE from 'three'
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { OrbitControls as OrbitImpl } from 'three/examples/jsm/controls/OrbitControls.js'
 import { bounds, mergedBuilt, openPorts, shopPieces, type Placed, type Target } from '../lib/assembly'
-import { MIN_SIZE, boxMatrix, clampOpening, faceAt, faceDim, FACES, layout, onCutWall, reshapeBox, snap, stretchBox } from '../lib/boxedit'
+import { boxMatrix, clampOpening, faceAt, layout, onCutWall, reshapeBox, snap } from '../lib/boxedit'
 import { isValid, outlineOf, wallNormal, walls, wallSize, type Pt2 } from '../lib/outline'
 import { extensionSize, profileText } from '../lib/defaults'
 import { pieceLines } from '../lib/drawing'
@@ -13,11 +13,16 @@ import { extensionOf, extensionSizeLabels, type Extension } from '../lib/extensi
 import { faceAxes, outline, type Port } from '../lib/geometry'
 import type { Box, Design, Face, Profile } from '../lib/types'
 import { fmt, fmtIn } from '../lib/units'
+import { Label, Lines } from './marks'
+import { ToolLayer, type Phase, type Status, type ToolHooks } from './ToolLayer'
+import type { Tool } from '../lib/tools'
 
 export interface ViewportApi {
   capture: () => string
   /** Frame everything; room > 1 leaves more space around it (for the size tags in a picture). */
   fit: (room?: number) => void
+  /** Look straight down from the top (for drawing flat), or back to the 3D view. */
+  view: (v: 'top' | '3d') => void
 }
 
 /** What "add an opening" will drop where you click: a size, or a whole open face. */
@@ -36,6 +41,11 @@ interface Props {
   onSelectFace: (pieceId: string, face: Face) => void
   /** Live box edit while dragging; final = mouse let go. */
   onEditBox: (id: string, box: Box, final: boolean) => void
+  /** The drawing tool in hand ('select' = click to pick). */
+  tool: Tool
+  onDesign: (next: Design, phase: Phase) => void
+  onStatus: (s: Status | null) => void
+  onHooks: (h: ToolHooks) => void
   /** Shape editing on the selected box: its corners show as dots to drag. */
   shapeEdit: boolean
   selCorner: number | null
@@ -92,6 +102,7 @@ function PieceMesh({
     <group matrixAutoUpdate={false} matrix={pl.world}>
       <mesh
         geometry={geom}
+        userData={{ pieceId: pl.piece.id }}
         onClick={onClick}
         onPointerDown={drag?.onPointerDown}
         onPointerUp={drag?.onPointerUp}
@@ -141,48 +152,6 @@ function PieceMesh({
 /** The inside (air side) of the metal: a color of its own so you can tell inside from outside. */
 export const INSIDE = '#2a9d8f'
 const noHit = () => null
-
-/** Text that always faces the camera and keeps its size on screen. */
-function Label({ text, position, bg = '#1f2328', fg = '#ffffff', size = 0.035 }: { text: string; position: THREE.Vector3; bg?: string; fg?: string; size?: number }) {
-  const { tex, aspect } = useMemo(() => {
-    const c = document.createElement('canvas')
-    const ctx = c.getContext('2d')!
-    const font = 'bold 44px system-ui, sans-serif'
-    ctx.font = font
-    const w = Math.ceil(ctx.measureText(text).width) + 36
-    c.width = w
-    c.height = 64
-    ctx.font = font
-    ctx.fillStyle = bg
-    ctx.beginPath()
-    ctx.roundRect(0, 0, w, 64, 14)
-    ctx.fill()
-    ctx.fillStyle = fg
-    ctx.textBaseline = 'middle'
-    ctx.textAlign = 'center'
-    ctx.fillText(text, w / 2, 34)
-    const t = new THREE.CanvasTexture(c)
-    t.colorSpace = THREE.SRGBColorSpace
-    return { tex: t, aspect: w / 64 }
-  }, [text, bg, fg])
-  useEffect(() => () => tex.dispose(), [tex])
-  return (
-    <sprite position={position} scale={[size * aspect, size, 1]} renderOrder={10}>
-      <spriteMaterial map={tex} depthTest={false} sizeAttenuation={false} transparent />
-    </sprite>
-  )
-}
-
-/** Plain line segments in world space. */
-function Lines({ pts, color, onTop = false }: { pts: THREE.Vector3[]; color: string; onTop?: boolean }) {
-  const g = useMemo(() => new THREE.BufferGeometry().setFromPoints(pts), [pts])
-  useEffect(() => () => g.dispose(), [g])
-  return (
-    <lineSegments geometry={g} renderOrder={onTop ? 9 : 0}>
-      <lineBasicMaterial color={color} depthTest={!onTop} transparent={onTop} />
-    </lineSegments>
-  )
-}
 
 /** A dimension: extension lines from a and b out along dir, the line between, and the size. */
 function DimLine({ a, b, dir, off, text, color = '#1f2328' }: { a: THREE.Vector3; b: THREE.Vector3; dir: THREE.Vector3; off: number; text: string; color?: string }) {
@@ -453,100 +422,6 @@ function ShapeHandles({ pl, sel, onSelect, onEdit }: { pl: Placed; sel: number |
   )
 }
 
-/** Plane facing the camera that contains a line, for dragging along it. */
-function dragPlane(origin: THREE.Vector3, axis: THREE.Vector3, ray: THREE.Ray): THREE.Plane {
-  const d = ray.direction.clone()
-  const n = d.sub(axis.clone().multiplyScalar(d.dot(axis)))
-  if (n.lengthSq() < 1e-8) n.set(0, 1, 0)
-  return new THREE.Plane().setFromNormalAndCoplanarPoint(n.normalize(), origin)
-}
-
-/** Arrow on a face: drag it to stretch the box that way. */
-function StretchHandle({ pl, face, onEdit }: { pl: Placed; face: Face; onEdit: (b: Box, final: boolean) => void }) {
-  const b = pl.piece as Box
-  const M = useMemo(() => boxMatrix(pl), [pl])
-  const f = faceAxes(face, b.w, b.h, b.l)
-  const { key, axis } = faceDim(face)
-  const reach = Math.max(0, ...b.openings.filter((o) => o.face === face && !o.full && Math.abs(o.u) < 4 && Math.abs(o.v) < 4).map((o) => o.collar))
-  // drawn at unit size and scaled each frame so it stays the same size on screen
-  const size = 1
-  const faceW = f.center.clone().applyMatrix4(M)
-  const nW = f.n.clone().transformDirection(M)
-  const world = faceW.clone().addScaledVector(nW, reach + 2)
-  const group = useRef<THREE.Group>(null)
-  useFrame(({ camera }) => {
-    const g = group.current
-    if (!g) return
-    const s = Math.max(0.3, camera.position.distanceTo(faceW) * 0.018)
-    g.scale.setScalar(s)
-    g.position.copy(faceW).addScaledVector(nW, reach + s * 1.6)
-  })
-  const axisW = axis.clone().transformDirection(M)
-  const quat = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), axisW)
-  const [hot, setHot] = useState(false)
-  const start = useRef<{ box: Box; plane: THREE.Plane; t0: number; pos: [number, number, number] } | null>(null)
-  const lastBox = useRef<Box | null>(null)
-
-  const drag = useDrag(
-    (e) => {
-      const plane = dragPlane(world, axisW, e.ray)
-      const hit = e.ray.intersectPlane(plane, new THREE.Vector3()) ?? world.clone()
-      start.current = { box: b, plane, t0: hit.dot(axisW), pos: [...b.pos] as [number, number, number] }
-    },
-    (ray) => {
-      const s = start.current
-      if (!s) return
-      const hit = ray.intersectPlane(s.plane, new THREE.Vector3())
-      if (!hit) return
-      let next: Box
-      if (b.parentId) {
-        // a box sitting on another stays put at its joint: sideways it grows both ways
-        const away = faceDim(b.openings[0]?.face ?? 'bottom').key === key
-        const size = Math.max(MIN_SIZE, snap(s.box[key] + (away ? 1 : 2) * (hit.dot(axisW) - s.t0)))
-        const nb = { ...s.box, [key]: size }
-        next = { ...nb, openings: nb.openings.map((o) => clampOpening(nb, o)) }
-      } else {
-        const size = snap(s.box[key] + hit.dot(axisW) - s.t0)
-        const { box, shift } = stretchBox(s.box, face, Math.max(MIN_SIZE, size))
-        // a box on its own keeps the opposite face where it was
-        const sw = shift.clone().transformDirection(M).multiplyScalar(shift.length())
-        next = { ...box, pos: [s.pos[0] + sw.x, s.pos[1] + sw.y, s.pos[2] + sw.z] as [number, number, number] }
-      }
-      lastBox.current = next
-      onEdit(next, false)
-    },
-    (moved) => {
-      if (moved && lastBox.current) onEdit(lastBox.current, true)
-      start.current = null
-      lastBox.current = null
-    },
-  )
-
-  return (
-    <group ref={group} position={world} quaternion={quat}>
-      <mesh
-        {...drag}
-        onPointerOver={(e) => {
-          e.stopPropagation()
-          setHot(true)
-          document.body.style.cursor = 'grab'
-        }}
-        onPointerOut={() => {
-          setHot(false)
-          document.body.style.cursor = ''
-        }}
-        renderOrder={8}
-      >
-        <coneGeometry args={[size * 0.55, size * 1.3, 20]} />
-        <meshBasicMaterial color={hot ? BLUE : ORANGE} depthTest={false} transparent />
-      </mesh>
-      <mesh position={[0, -size * 0.9, 0]} renderOrder={8}>
-        <cylinderGeometry args={[size * 0.16, size * 0.16, size * 0.9, 10]} />
-        <meshBasicMaterial color={hot ? BLUE : ORANGE} depthTest={false} transparent />
-      </mesh>
-    </group>
-  )
-}
 
 const shapes = new Map<string, THREE.ShapeGeometry>()
 
@@ -844,6 +719,7 @@ function Rig({ placed, apiRef }: { placed: Map<string, Placed>; apiRef: React.Mu
     placedRef.current = placed
   }, [placed])
   useEffect(() => {
+    let dirNow = new THREE.Vector3(0.9, 0.7, 1.1).normalize()
     const fit = (room = 1) => {
       const b = bounds(placedRef.current)
       if (b.isEmpty()) b.set(new THREE.Vector3(-24, 0, -24), new THREE.Vector3(24, 24, 24))
@@ -854,8 +730,7 @@ function Rig({ placed, apiRef }: { placed: Map<string, Placed>; apiRef: React.Mu
       const half = (cam.fov * Math.PI) / 360
       const halfW = Math.atan(Math.tan(half) * cam.aspect)
       const dist = r / Math.sin(Math.min(half, halfW))
-      const dir = new THREE.Vector3(0.9, 0.7, 1.1).normalize()
-      camera.position.copy(c).addScaledVector(dir, dist * 0.95 * room)
+      camera.position.copy(c).addScaledVector(dirNow, dist * 0.95 * room)
       camera.near = dist / 100
       camera.far = dist * 20
       camera.updateProjectionMatrix()
@@ -867,6 +742,11 @@ function Rig({ placed, apiRef }: { placed: Map<string, Placed>; apiRef: React.Mu
     }
     apiRef.current = {
       fit,
+      view: (v) => {
+        // straight down, front of the boxes at the bottom of the screen
+        dirNow = v === 'top' ? new THREE.Vector3(0, 1, 0.0001).normalize() : new THREE.Vector3(0.9, 0.7, 1.1).normalize()
+        fit()
+      },
       capture: () => {
         gl.render(scene, camera)
         return trimmed(gl.domElement)
@@ -917,12 +797,14 @@ function openingAt(pl: Placed, point: THREE.Vector3): string | null {
 }
 
 export function Viewport(props: Props) {
-  const { design, placed, xray, selected, selOpening, selFace, onSelectFace, target, placing, onSelect, onSelectOpening, onEditBox, onPlace, present, showMarks, showSizes, apiRef, shapeEdit, selCorner, onSelectCorner } = props
+  const { design, placed, xray, selected, selOpening, selFace, onSelectFace, target, placing, onSelect, onSelectOpening, onEditBox, onPlace, present, showMarks, showSizes, apiRef, shapeEdit, selCorner, onSelectCorner, tool, onDesign, onStatus, onHooks } = props
+  const drawing = tool !== 'select'
   const [hover, setHover] = useState<{ face: Face; u: number; v: number } | null>(null)
-  const floor = useMemo(() => {
+  const floorY = useMemo(() => {
     const b = bounds(placed)
-    return b.isEmpty() ? 0 : b.min.y - 0.05
+    return b.isEmpty() ? 0 : b.min.y
   }, [placed])
+  const floor = floorY - 0.05
   const ports = useMemo(() => openPorts(design, placed), [design, placed])
   const sel = selected ? placed.get(selected) : undefined
   // one set of lines per piece that has boxes set into it
@@ -959,7 +841,7 @@ export function Viewport(props: Props) {
     return out
   }, [placed, showMarks, showSizes])
 
-  const editing = !present && selBox
+  const editing = !present && !drawing && selBox
   // the clean picture (client view) shows sizes; the sheet's render doesn't: its sizes are in the drawings
   const dimBoxes = present ? (showSizes ? [...placed.values()].filter((p) => p.piece.kind === 'box') : []) : selBox ? [selBox] : []
 
@@ -968,7 +850,7 @@ export function Viewport(props: Props) {
       camera={{ fov: 40, position: [90, 70, 110], near: 1, far: 5000 }}
       gl={{ preserveDrawingBuffer: true, antialias: true }}
       onPointerMissed={() => {
-        if (!justDragged()) onSelect(null)
+        if (!justDragged() && !drawing) onSelect(null)
       }}
       style={{ background: present ? '#ffffff' : '#eef1f4', cursor: placing ? 'crosshair' : undefined }}
     >
@@ -1016,7 +898,7 @@ export function Viewport(props: Props) {
             }
             onClick={(e) => {
               e.stopPropagation()
-              if (e.delta > 4 || justDragged()) return
+              if (drawing || e.delta > 4 || justDragged()) return
               if (placingHere) {
                 // no openings in a wall cut at an angle (yet)
                 if (onCutWall(pl.piece as Box, e.point.clone().applyMatrix4(boxMatrix(pl).invert()))) return
@@ -1045,9 +927,6 @@ export function Viewport(props: Props) {
       )}
       {editing && !placing && !(shapeEdit && !selBox.piece.parentId) && (
         <>
-          {FACES.filter((f) => !selBox.piece.parentId || (selBox.piece as Box).openings[0]?.face !== f).map((f) => (
-            <StretchHandle key={f} pl={selBox} face={f} onEdit={(b, fin) => onEditBox(selBox.piece.id, b, fin)} />
-          ))}
           {(selBox.piece as Box).openings.map((o, i) => (
             <OpeningPad
               key={o.id}
@@ -1094,6 +973,9 @@ export function Viewport(props: Props) {
         ) : (
           <Label key={`m-${l.key}`} text={l.text} position={l.at} bg={l.key === selected ? BLUE : '#1f2328'} size={l.text.length > 3 ? 0.026 : 0.035} />
         ),
+      )}
+      {drawing && !present && (
+        <ToolLayer key={tool} tool={tool} design={design} placed={placed} floorY={floorY} onDesign={onDesign} onSelect={(id) => onSelect(id)} onStatus={onStatus} onHooks={onHooks} />
       )}
       <OrbitControls makeDefault enableDamping={false} />
       <Rig placed={placed} apiRef={apiRef} />
