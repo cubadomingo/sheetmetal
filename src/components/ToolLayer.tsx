@@ -64,6 +64,7 @@ type St =
   | { k: 'pullFace'; id: string; r: FaceRect; d: number }
   | { k: 'pull'; id: string; grab: Grab; base: Design; d: number; origin: THREE.Vector3; axis: THREE.Vector3 }
   | { k: 'mergeA'; id: string }
+  | { k: 'move'; id: string; base: Design; from: THREE.Vector3; self: THREE.Box3; others: THREE.Box3[]; dx: number; dz: number }
   | { k: 'said'; text: string }
 
 const HINTS: Record<Tool, string> = {
@@ -73,6 +74,7 @@ const HINTS: Record<Tool, string> = {
   pull: 'Push/Pull: click a face of a box, move to push it in or pull it out, click to set. Or type how far and Enter.',
   hole: 'Rect hole: click a corner on a box face, then the opposite corner. Or type 14,8 and Enter.',
   round: 'Round hole: click the center on a box face, move out to size it, click to set. Or type the size and Enter.',
+  move: 'Move: click a box (or any piece), slide it, click to set it down. It catches flush against other boxes.',
   merge: 'Merge: click one box, then the box it sits against. They become one piece for the shop.',
 }
 
@@ -125,7 +127,7 @@ export function ToolLayer({
   useEffect(
     () => () => {
       const s = stRef.current
-      if (s.k === 'pull') ctx.current.onDesign(s.base, 'cancel')
+      if (s.k === 'pull' || s.k === 'move') ctx.current.onDesign(s.base, 'cancel')
     },
     [],
   )
@@ -223,6 +225,53 @@ export function ToolLayer({
     return p ? snapTo(p.sub(origin).dot(axis), 0.25) : 0
   }
 
+  // ---- moving a whole piece on the floor
+
+  /** The piece a part belongs to (a box merged on moves with the box it's on). */
+  const rootOf = (des: Design, id: string): string => {
+    const byId = new Map(des.pieces.map((p) => [p.id, p]))
+    let p = byId.get(id)
+    while (p?.parentId && byId.has(p.parentId)) p = byId.get(p.parentId)
+    return p?.id ?? id
+  }
+
+  /** How much room each piece takes on the floor: its boxes' sides (not collars), and its fittings. */
+  const pieceBounds = (des: Design, pl: Map<string, Placed>): Map<string, THREE.Box3> => {
+    const out = new Map<string, THREE.Box3>()
+    for (const p of pl.values()) {
+      const r = rootOf(des, p.piece.id)
+      let b: THREE.Box3
+      if (p.piece.kind === 'box' && !p.piece.parentId) {
+        const [x, y, z] = p.piece.pos
+        b = new THREE.Box3(V(x - p.piece.w / 2, y - p.piece.h / 2, z - p.piece.l / 2), V(x + p.piece.w / 2, y + p.piece.h / 2, z + p.piece.l / 2))
+      } else {
+        p.built.geometry.computeBoundingBox()
+        b = p.built.geometry.boundingBox!.clone().applyMatrix4(p.world)
+      }
+      const had = out.get(r)
+      out.set(r, had ? had.union(b) : b)
+    }
+    return out
+  }
+
+  /** Where the mouse is on the floor, not snapped. */
+  const floorAt = (ray: THREE.Ray) => ray.intersectPlane(new THREE.Plane(V(0, 1, 0), -ctx.current.floorY), new THREE.Vector3())
+
+  /** A slide, snapped: a side within 1" of another piece's side catches on it (flush or lined up), else 1/2" steps. */
+  const snapSlide = (s: Extract<St, { k: 'move' }>, dx: number, dz: number): [number, number] => {
+    const catchOn = (lo: number, hi: number, d: number, key: 'x' | 'z') => {
+      let best: number | null = null
+      for (const o of s.others)
+        for (const e of [lo + d, hi + d])
+          for (const t of [o.min[key], o.max[key]]) if (Math.abs(t - e) < 1 && (best === null || Math.abs(t - e) < Math.abs(best))) best = t - e
+      return best === null ? snapTo(d) : d + best
+    }
+    return [catchOn(s.self.min.x, s.self.max.x, dx, 'x'), catchOn(s.self.min.z, s.self.max.z, dz, 'z')]
+  }
+
+  const slid = (base: Design, id: string, dx: number, dz: number): Design =>
+    updatePiece(base, id, (p) => ({ ...p, pos: [p.pos[0] + dx, p.pos[1], p.pos[2] + dz] as [number, number, number] }))
+
   // ---- what a finished action does to the design
 
   const finishNew = (pts: Pt2[], h: number) => {
@@ -312,7 +361,7 @@ export function ToolLayer({
 
   // ---- clicks and moves
 
-  const click = (hit: Hit | null, floor: Pt2 | null) => {
+  const click = (hit: Hit | null, floor: Pt2 | null, ray: THREE.Ray) => {
     const s = stRef.current
     const fu = faceUnder(hit)
     switch (tool) {
@@ -366,6 +415,25 @@ export function ToolLayer({
             setSt({ k: 'idle' })
           }
         }
+        break
+      }
+      case 'move': {
+        if (s.k === 'move') {
+          ctx.current.onDesign(slid(s.base, s.id, s.dx, s.dz), 'final')
+          setSt({ k: 'idle' })
+          return
+        }
+        if (!hit) return
+        const from = floorAt(ray)
+        if (!from) return
+        const des = ctx.current.design
+        const id = rootOf(des, hit.pl.piece.id)
+        const all = pieceBounds(des, ctx.current.placed)
+        const self = all.get(id)
+        if (!self) return
+        all.delete(id)
+        setSt({ k: 'move', id, base: des, from, self, others: [...all.values()], dx: 0, dz: 0 })
+        ctx.current.onSelect(id)
         break
       }
       case 'merge': {
@@ -428,6 +496,14 @@ export function ToolLayer({
       // pushing into the top goes all the way through: a notch
       if (d < 0) d = s.r.face === 'top' && !pl.piece.parentId ? -pl.piece.h : 0
       if (d !== s.d) setSt({ ...s, d })
+    } else if (s.k === 'move') {
+      const at = floorAt(ray)
+      if (!at) return
+      const [dx, dz] = snapSlide(s, at.x - s.from.x, at.z - s.from.z)
+      if (dx !== s.dx || dz !== s.dz) {
+        ctx.current.onDesign(slid(s.base, s.id, dx, dz), 'live')
+        setSt({ ...s, dx, dz })
+      }
     } else if (s.k === 'pull') {
       const d = along(ray, s.origin, s.axis)
       if (d !== s.d) {
@@ -497,6 +573,19 @@ export function ToolLayer({
       setSt({ k: 'idle' })
       return true
     }
+    if (s.k === 'move') {
+      // one number: that far the way it's going (straight along the bigger move); two: right, toward the front
+      let dx = nums[0]
+      let dz = nums[1] ?? 0
+      if (nums.length === 1) {
+        const along = Math.abs(s.dx) >= Math.abs(s.dz)
+        dx = along ? Math.sign(s.dx || 1) * nums[0] : 0
+        dz = along ? 0 : Math.sign(s.dz) * nums[0]
+      }
+      ctx.current.onDesign(slid(s.base, s.id, dx, dz), 'final')
+      setSt({ k: 'idle' })
+      return true
+    }
     if (s.k === 'round' && nums.length === 1) {
       finishHole(s.id, s.face, s.c[0], s.c[1], round(nums[0]))
       setSt({ k: 'idle' })
@@ -507,7 +596,7 @@ export function ToolLayer({
   const cancel = (): boolean => {
     const s = stRef.current
     if (s.k === 'idle') return false
-    if (s.k === 'pull') ctx.current.onDesign(s.base, 'cancel')
+    if (s.k === 'pull' || s.k === 'move') ctx.current.onDesign(s.base, 'cancel')
     setSt({ k: 'idle' })
     return true
   }
@@ -528,7 +617,7 @@ export function ToolLayer({
       down = null
       if (moved > 5) return
       const r = castRay(e)
-      click(r.hit, r.floor)
+      click(r.hit, r.floor, r.ray)
     }
     const onMove = (e: PointerEvent) => {
       if (e.buttons) return
@@ -574,6 +663,10 @@ export function ToolLayer({
         ? { hint: 'Pushed through the top: this cuts a notch out. Click to cut it.', label: 'Notch', value: 'through' }
         : { hint: 'Move out to pull a box out of the face (one piece with it), click to set. Or type how far and Enter.', label: 'Out', value: fmt(s.d) }
     if (s.k === 'pull') return { hint: 'Move to push it in or pull it out, click to set. Or type how far and Enter. Esc cancels.', label: s.d < 0 ? 'In' : 'Out', value: fmt(Math.abs(s.d)) }
+    if (s.k === 'move') {
+      const way = [s.dx ? `${inch(s.dx)} ${s.dx > 0 ? 'right' : 'left'}` : '', s.dz ? `${inch(s.dz)} ${s.dz > 0 ? 'to the front' : 'back'}` : ''].filter(Boolean).join(', ')
+      return { hint: `Click to set it down${way ? ` (${way})` : ''}. Sides catch flush on other boxes. Or type how far and Enter. Esc puts it back.`, label: 'Move', value: fmt(Math.hypot(s.dx, s.dz)) }
+    }
     if (s.k === 'mergeA') return { hint: 'Now click the box it sits against. Esc to pick again.' }
     if (s.k === 'said') return { hint: s.text }
     if (s.k === 'round') {
@@ -683,7 +776,11 @@ export function ToolLayer({
     const g = grabAt(b, mouse.hit.local)
     if (!(b.parentId && g.kind === 'bottom')) draw.push(<GrabOutline key="gh" b={b} M={mouse.hit.M} grab={g} />)
   }
-  if (tool === 'merge') {
+  if (tool === 'move') {
+    const moving = st.k === 'move' ? [...placed.values()].filter((p) => rootOf(design, p.piece.id) === st.id) : []
+    moving.forEach((p) => draw.push(<BoxOutline key={'mv' + p.piece.id} pl={p} color={BLUE} />))
+    if (st.k !== 'move' && mouse.hit) draw.push(<BoxOutline key="mvh" pl={mouse.hit.pl} color="#f08a00" />)
+  } else if (tool === 'merge') {
     const picked = st.k === 'mergeA' ? placed.get(st.id) : undefined
     if (picked) draw.push(<BoxOutline key="ma" pl={picked} color={BLUE} />)
     if (mouse.hit && mouse.hit.pl.piece.kind === 'box' && mouse.hit.pl.piece.id !== picked?.piece.id) draw.push(<BoxOutline key="mh" pl={mouse.hit.pl} color="#f08a00" />)

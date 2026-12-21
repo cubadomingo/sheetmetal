@@ -10,7 +10,7 @@ import { area, dedupe, isValid, outlineOf, simplify, wallNormal, walls, type Pt2
 import type { Box, Face } from './types'
 import { parseIn } from './units'
 
-export type Tool = 'select' | 'rect' | 'pen' | 'pull' | 'hole' | 'round' | 'merge'
+export type Tool = 'select' | 'rect' | 'pen' | 'pull' | 'hole' | 'round' | 'move' | 'merge'
 
 /** What a push/pull grabs on a box: its top or bottom, or one of its side walls (by outline side). */
 export type Grab = { kind: 'top' } | { kind: 'bottom' } | { kind: 'wall'; i: number; face: Face | null }

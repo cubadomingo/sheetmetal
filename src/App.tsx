@@ -65,9 +65,10 @@ const TOOLS: { id: Tool; label: string; key: string }[] = [
   { id: 'pull', label: 'Push/Pull', key: 'P' },
   { id: 'hole', label: 'Rect hole', key: 'H' },
   { id: 'round', label: 'Round hole', key: 'C' },
-  { id: 'merge', label: 'Merge', key: 'M' },
+  { id: 'move', label: 'Move', key: 'M' },
+  { id: 'merge', label: 'Merge', key: 'G' },
 ]
-const TOOL_KEYS: Record<string, Tool> = { ' ': 'select', v: 'select', r: 'rect', l: 'pen', p: 'pull', h: 'hole', c: 'round', m: 'merge' }
+const TOOL_KEYS: Record<string, Tool> = { ' ': 'select', v: 'select', r: 'rect', l: 'pen', p: 'pull', h: 'hole', c: 'round', m: 'move', g: 'merge' }
 
 function ToolIcon({ id }: { id: Tool }) {
   const p = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinejoin: 'round' as const, strokeLinecap: 'round' as const }
@@ -88,6 +89,7 @@ function ToolIcon({ id }: { id: Tool }) {
           <rect {...p} x="8" y="9" width="8" height="6" strokeDasharray="2 2" />
         </>
       )}
+      {id === 'move' && <path {...p} d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3" />}
       {id === 'merge' && (
         <>
           <rect {...p} x="2.5" y="8" width="9" height="9" />
@@ -777,7 +779,11 @@ export default function App() {
                 <strong>Rect hole</strong> (H) and <strong>Round hole</strong> (C): draw the opening right on a face.
               </li>
               <li>
-                <strong>Merge</strong> (M): two boxes drawn side by side? Click one, then the other: one piece for the shop. Push/Pull one first so
+                <strong>Move</strong> (M): click a box, slide it, click to set it down. Its sides catch flush on other boxes. Type a number and Enter
+                for an exact move.
+              </li>
+              <li>
+                <strong>Merge</strong> (G): two boxes drawn side by side? Click one, then the other: one piece for the shop. Push/Pull one first so
                 it sits flat against the other.
               </li>
               <li>
