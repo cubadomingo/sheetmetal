@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { addPiece, duplicatePiece, insertTransition, mountBox, openPorts, place, portOf, removePiece, updatePiece, type Target } from './lib/assembly'
+import { addPiece, duplicatePiece, insertTransition, openPorts, place, portOf, removePiece, updatePiece, type Target } from './lib/assembly'
 import {
   exampleDesign,
   newBox,
@@ -22,7 +22,8 @@ import {
   sizeText,
   title,
 } from './lib/defaults'
-import { clampOpening, fromLayout } from './lib/boxedit'
+import { boxMatrix, clampOpening, fromLayout, reshapeBox } from './lib/boxedit'
+import { isValid, outlineOf, simplify } from './lib/outline'
 import { deleteDesign, download, exportFile, importFile, loadCurrent, loadDesigns, loadSettings, safeName, saveDesign, saveSettings } from './lib/storage'
 import type { Box, Design, Face, Piece, Profile, Settings } from './lib/types'
 import { parseIn } from './lib/units'
@@ -99,6 +100,11 @@ export default function App() {
   const [selOpening, setSelOpening] = useState<string | null>(null)
   const [selFace, setSelFace] = useState<Face | null>(null)
   const [placing, setPlacing] = useState<Placing>(null)
+  // shape editing belongs to one box: picking another turns it off
+  const [shapeFor, setShapeFor] = useState<string | null>(null)
+  const [cornerOf, setCornerOf] = useState<{ id: string; i: number } | null>(null)
+  const shapeEdit = !!selected && shapeFor === selected
+  const selCorner = cornerOf && cornerOf.id === selected ? cornerOf.i : null
   const [target, setTarget] = useState<Target | null>(null)
   const dragBase = useRef<Design | null>(null)
   const [present, setPresent] = useState(false)
@@ -276,6 +282,30 @@ export default function App() {
     [design, commit],
   )
 
+  /** Takes a corner out of a box's shape (it keeps at least three). */
+  const removeCorner = useCallback(
+    (pieceId: string, i: number) => {
+      const pl = placed.get(pieceId)
+      if (!pl || pl.piece.kind !== 'box') return
+      const pts = outlineOf(pl.piece).filter((_, k) => k !== i)
+      if (!isValid(pts)) return
+      commit(updatePiece(design, pieceId, (p) => reshapeBox(p as Box, boxMatrix(pl), pts)))
+      setCornerOf(null)
+    },
+    [design, placed, commit],
+  )
+
+  /** Done editing the shape: corners left on a straight side go away. */
+  const endShape = useCallback(() => {
+    const pl = selected ? placed.get(selected) : undefined
+    setShapeFor(null)
+    setCornerOf(null)
+    if (!pl || pl.piece.kind !== 'box' || !pl.piece.outline) return
+    const pts = simplify(outlineOf(pl.piece))
+    if (pts.length === pl.piece.outline.length) return
+    setDesign(updatePiece(design, pl.piece.id, (p) => reshapeBox(p as Box, boxMatrix(pl), pts)))
+  }, [design, placed, selected])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
@@ -288,10 +318,12 @@ export default function App() {
         e.preventDefault()
         redo()
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selected) {
-        if (selOpening) removeOpening(selected, selOpening)
+        if (shapeEdit && selCorner !== null) removeCorner(selected, selCorner)
+        else if (selOpening) removeOpening(selected, selOpening)
         else remove(selected)
       } else if (e.key === 'Escape') {
-        if (placing) setPlacing(null)
+        if (shapeEdit) endShape()
+        else if (placing) setPlacing(null)
         else if (selOpening) setSelOpening(null)
         else if (selFace) setSelFace(null)
         else select(null)
@@ -300,7 +332,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [undo, redo, remove, removeOpening, select, selected, selOpening, selFace, placing])
+  }, [undo, redo, remove, removeOpening, select, selected, selOpening, selFace, placing, shapeEdit, selCorner, removeCorner, endShape])
 
   const switchTo = (d: Design) => {
     saveDesign(design)
@@ -499,6 +531,9 @@ export default function App() {
           onSelect={select}
           onSelectOpening={selectOpening}
           onEditBox={editBox}
+          shapeEdit={shapeEdit}
+          selCorner={selCorner}
+          onSelectCorner={(i) => setCornerOf(selected && i !== null ? { id: selected, i } : null)}
           onPlace={placeOpening}
           present={present || shooting}
           showMarks={showMarks || shooting}
@@ -534,6 +569,17 @@ export default function App() {
           <Inspector
             key={selPl.piece.id}
             pl={selPl}
+            shape={{
+              on: shapeEdit,
+              onToggle: (on) => {
+                if (on) {
+                  setShapeFor(selPl.piece.id)
+                  setPlacing(null)
+                } else endShape()
+              },
+              corner: selCorner,
+              onCorner: (i) => setCornerOf(i === null ? null : { id: selPl.piece.id, i }),
+            }}
             ext={extensionOf(selPl, selPl.piece.parentId ? placed.get(selPl.piece.parentId) : undefined) ?? undefined}
             rootTitle={selPl.root !== selPl.piece.id ? title(placed.get(selPl.root)?.piece ?? selPl.piece) : undefined}
             selOpening={selOpening}
@@ -568,11 +614,6 @@ export default function App() {
                   ),
               }
             })()}
-            onMountBox={(face) => {
-              const { design: next, id } = mountBox(design, selPl.piece.id, face)
-              commit(next)
-              select(id)
-            }}
             placing={placing}
             onPlacing={setPlacing}
             onChange={(fn) => commit(updatePiece(design, selPl.piece.id, fn))}
@@ -592,12 +633,10 @@ export default function App() {
                 Type a size under <strong>New box / plenum</strong> (like 84 x 24 x 36) and make it. Or pick a transition, boot or
                 other piece.
               </li>
-              <li>Click the piece. Drag the orange arrows to stretch it, or type exact sizes on the right.</li>
-              <li>Click a face to pick it, then set it open or closed on the right. Open faces show open: the inside of the metal is teal, the outside grey.</li>
               <li>
-                <strong>+ Put a box on this face</strong> adds a collar coming out of that face (spacers go inside it). It is part of the same piece: one
-                piece for the shop, one drawing. The hole cuts itself and follows it; set how far it sticks out.
+                Click the piece. Drag the orange arrows to stretch it, or type exact sizes on the right. <b>Edit shape</b> lets you drag its corners and add corners for an L, a notch or a cut corner.
               </li>
+              <li>Click a face to pick it, then set it open or closed on the right. Open faces show open: the inside of the metal is teal, the outside grey.</li>
               <li>
                 <strong>+ Round</strong> or <strong>+ Rect</strong>, then click a face to cut an opening there. Drag an opening to
                 slide it; its distances from the edges show as you go.

@@ -8,6 +8,7 @@ import { boxBounds, drawViews, isoView, type IsoBox, type IsoView, type View } f
 import { LANGS, sideWord, words, type Lang } from '../lib/i18n'
 import type { Box, Design, Face, Opening, Settings } from '../lib/types'
 import { fmtIn } from '../lib/units'
+import { isShaped, outlineOf, simplify, wallNormal, walls, wallSize } from '../lib/outline'
 
 interface Props {
   design: Design
@@ -523,6 +524,80 @@ function SpacerSvg({ box, o, side, label, lang }: { box: Box; o: Opening; side: 
   )
 }
 
+/**
+ * A custom shape seen from the top, front at the bottom: every side with its
+ * length (an angled side also with how far it runs each way), and the overall size.
+ */
+function OutlineSvg({ box, lang }: { box: Box; lang: Lang }) {
+  const es = lang === 'es'
+  const pts = simplify(outlineOf(box))
+  const ws = walls({ ...box, outline: pts })
+  const scale = Math.min(560 / box.w, 300 / box.l, 14)
+  const L = 70
+  const T = 50
+  const X = (x: number) => L + (x + box.w / 2) * scale
+  const Y = (z: number) => T + (z + box.l / 2) * scale
+  const fw = box.w * scale
+  const fh = box.l * scale
+  const Wd = L + fw + 90
+  const H = T + fh + 54
+  return (
+    <figure className="view place outline-view">
+      <svg width={Wd} height={H} viewBox={`0 0 ${Wd} ${H}`} fontFamily="system-ui, sans-serif">
+        <polygon points={pts.map(([x, z]) => `${X(x)},${Y(z)}`).join(' ')} fill="#f3f5f7" stroke="#111" strokeWidth={1.4} />
+        {ws.map((w, i) => {
+          const { len, dx, dz, angled } = wallSize(w)
+          const n = wallNormal(box, w)
+          const mx = (X(w.a[0]) + X(w.b[0])) / 2 + n.x * 16
+          const my = (Y(w.a[1]) + Y(w.b[1])) / 2 + n.z * 16 + 4
+          return (
+            <g key={i} fontSize={11.5} fill={BLUE}>
+              <text x={mx} y={my} textAnchor={Math.abs(n.x) > 0.7 ? (n.x > 0 ? 'start' : 'end') : 'middle'} fontWeight={600}>
+                {fmtIn(len)}
+              </text>
+              {angled && (
+                <text x={mx} y={my + 13} textAnchor={Math.abs(n.x) > 0.7 ? (n.x > 0 ? 'start' : 'end') : 'middle'} fontSize={10} fill="#4a5560">
+                  {es ? `corte ${fmtIn(dx)} x ${fmtIn(dz)}` : `cut ${fmtIn(dx)} x ${fmtIn(dz)}`}
+                </text>
+              )}
+            </g>
+          )
+        })}
+        {pts.map(([x, z], i) => (
+          <circle key={i} cx={X(x)} cy={Y(z)} r={2.2} fill="#111" />
+        ))}
+        <g stroke={GREY} fill={GREY} strokeWidth={0.8} fontSize={11}>
+          {/* overall width, above the back */}
+          <line x1={X(-box.w / 2)} y1={T - 30} x2={X(box.w / 2)} y2={T - 30} />
+          <line x1={X(-box.w / 2) - 3} y1={T - 27} x2={X(-box.w / 2) + 3} y2={T - 33} />
+          <line x1={X(box.w / 2) - 3} y1={T - 27} x2={X(box.w / 2) + 3} y2={T - 33} />
+          <text x={L + fw / 2} y={T - 35} textAnchor="middle" stroke="none">
+            {fmtIn(box.w)} {es ? 'total' : 'overall'}
+          </text>
+          {/* overall depth, left of it */}
+          <line x1={L - 46} y1={Y(-box.l / 2)} x2={L - 46} y2={Y(box.l / 2)} />
+          <line x1={L - 49} y1={Y(-box.l / 2) + 3} x2={L - 43} y2={Y(-box.l / 2) - 3} />
+          <line x1={L - 49} y1={Y(box.l / 2) + 3} x2={L - 43} y2={Y(box.l / 2) - 3} />
+          <text x={L - 50} y={T + fh / 2} textAnchor="middle" stroke="none" transform={`rotate(-90 ${L - 50} ${T + fh / 2})`}>
+            {fmtIn(box.l)} {es ? 'total' : 'overall'}
+          </text>
+        </g>
+        <text x={L + fw / 2} y={H - 8} textAnchor="middle" fontSize={10} fill="#7a838b">
+          ↓ {sideWord('front', lang)}
+        </text>
+      </svg>
+      <figcaption>
+        <strong>{es ? 'Contorno visto desde arriba' : 'Outline from the top'}</strong>
+        <span>
+          {es
+            ? `${pts.length} lados, ${fmtIn(box.h)} de alto. Las esquinas en ángulo dicen cuánto se corta de cada lado.`
+            : `${pts.length} sides, ${fmtIn(box.h)} tall. Angled sides say how far they cut in each way.`}
+        </span>
+      </figcaption>
+    </figure>
+  )
+}
+
 /** Every opening in the piece (its collars included) that has spacers, with how to name it. */
 function spacerOpenings(group: Placed[], lang: Lang) {
   const es = lang === 'es'
@@ -612,6 +687,7 @@ function PieceCard({ group, lang }: { group: Placed[]; lang: Lang }) {
         </div>
       </header>
       <IsoSvg view={iso} />
+      {pl.piece.kind === 'box' && isShaped(pl.piece) && <OutlineSvg box={pl.piece} lang={lang} />}
       {placements(group, lang).map((p) => (
         <PlacementSvg key={p.id} p={p} lang={lang} />
       ))}

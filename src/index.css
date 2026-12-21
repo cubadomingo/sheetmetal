@@ -800,3 +800,39 @@ table {
 .spacers .hint {
   margin: 0;
 }
+
+/* Shape: a box's outline from the top */
+.shape-card {
+  margin: 10px 0 6px;
+  padding: 10px;
+  border: 1px solid var(--line, #d6dbe0);
+  border-radius: 8px;
+  background: #fafbfc;
+}
+.shape-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.shape-head h4 {
+  margin: 0;
+}
+.shape-head button.on {
+  background: #1d4f91;
+  color: #fff;
+  border-color: #1d4f91;
+}
+.shape-card .corner {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line, #d6dbe0);
+}
+.corner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.shape-card .hint {
+  margin: 6px 0 0;
+}

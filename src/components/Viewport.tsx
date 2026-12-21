@@ -5,13 +5,14 @@ import * as THREE from 'three'
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { OrbitControls as OrbitImpl } from 'three/examples/jsm/controls/OrbitControls.js'
 import { bounds, mergedBuilt, openPorts, shopPieces, type Placed, type Target } from '../lib/assembly'
-import { MIN_SIZE, boxMatrix, clampOpening, faceAt, faceDim, FACES, layout, snap, stretchBox } from '../lib/boxedit'
+import { MIN_SIZE, boxMatrix, clampOpening, faceAt, faceDim, FACES, layout, onCutWall, reshapeBox, snap, stretchBox } from '../lib/boxedit'
+import { isValid, outlineOf, wallNormal, walls, wallSize, type Pt2 } from '../lib/outline'
 import { extensionSize, profileText } from '../lib/defaults'
 import { pieceLines } from '../lib/drawing'
 import { extensionOf, extensionSizeLabels, type Extension } from '../lib/extension'
 import { faceAxes, outline, type Port } from '../lib/geometry'
 import type { Box, Design, Face, Profile } from '../lib/types'
-import { fmtIn } from '../lib/units'
+import { fmt, fmtIn } from '../lib/units'
 
 export interface ViewportApi {
   capture: () => string
@@ -35,6 +36,10 @@ interface Props {
   onSelectFace: (pieceId: string, face: Face) => void
   /** Live box edit while dragging; final = mouse let go. */
   onEditBox: (id: string, box: Box, final: boolean) => void
+  /** Shape editing on the selected box: its corners show as dots to drag. */
+  shapeEdit: boolean
+  selCorner: number | null
+  onSelectCorner: (i: number | null) => void
   onPlace: (pieceId: string, face: Face, u: number, v: number) => void
   present: boolean
   /** Walls drawn see-through, to show what's inside (a box sunk into another). */
@@ -309,6 +314,143 @@ function MovableMount(props: React.ComponentProps<typeof PieceMesh> & { host: Pl
     },
   )
   return <PieceMesh {...rest} drag={drag} />
+}
+
+/** A dot that stays the same size on screen. */
+function Dot({ at, color, r = 0.011, children, ...rest }: { at: THREE.Vector3; color: string; r?: number; children?: React.ReactNode } & Record<string, unknown>) {
+  const ref = useRef<THREE.Mesh>(null)
+  useFrame(({ camera }) => {
+    if (ref.current) ref.current.scale.setScalar(Math.max(0.2, camera.position.distanceTo(at) * r))
+  })
+  return (
+    <mesh ref={ref} position={at} renderOrder={9} {...rest}>
+      <sphereGeometry args={[1, 18, 12]} />
+      <meshBasicMaterial color={color} depthTest={false} transparent />
+      {children}
+    </mesh>
+  )
+}
+
+/**
+ * The selected box's shape seen from the top: a dot on each top corner to drag
+ * (the box follows), a + in the middle of each side to add a corner there, and
+ * each side's length.
+ */
+function ShapeHandles({ pl, sel, onSelect, onEdit }: { pl: Placed; sel: number | null; onSelect: (i: number | null) => void; onEdit: (b: Box, final: boolean) => void }) {
+  const b = pl.piece as Box
+  const M = boxMatrix(pl)
+  const pts = outlineOf(b)
+  const top = b.h / 2
+  const W = (x: number, z: number) => V(x, top, z).applyMatrix4(M)
+  const start = useRef<{ i: number; plane: THREE.Plane; inv: THREE.Matrix4; M: THREE.Matrix4; box: Box; pts: Pt2[]; off: Pt2 } | null>(null)
+  const last = useRef<Box | null>(null)
+  const [hot, setHot] = useState<string | null>(null)
+  const localHit = (ray: THREE.Ray, plane: THREE.Plane, inv: THREE.Matrix4): Pt2 | null => {
+    const hit = ray.intersectPlane(plane, new THREE.Vector3())
+    if (!hit) return null
+    const p = hit.applyMatrix4(inv)
+    return [p.x, p.z]
+  }
+  const drag = useDrag(
+    (e) => {
+      const i = Number((e.object as THREE.Object3D).userData.corner)
+      const up = V(0, 1, 0).transformDirection(M)
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(up, W(0, 0))
+      const inv = M.clone().invert()
+      const h = localHit(e.ray, plane, inv)
+      start.current = { i, plane, inv, M: M.clone(), box: b, pts, off: h ? [pts[i][0] - h[0], pts[i][1] - h[1]] : [0, 0] }
+      onSelect(i)
+    },
+    (ray) => {
+      const s = start.current
+      if (!s) return
+      const h = localHit(ray, s.plane, s.inv)
+      if (!h) return
+      let x = snap(h[0] + s.off[0])
+      let z = snap(h[1] + s.off[1])
+      // line up with another corner when close, so square notches come out square
+      for (const [k, q] of s.pts.entries()) {
+        if (k === s.i) continue
+        if (Math.abs(q[0] - x) < 0.75) x = q[0]
+        if (Math.abs(q[1] - z) < 0.75) z = q[1]
+      }
+      const next = s.pts.map((q, k) => (k === s.i ? ([x, z] as Pt2) : q))
+      if (!isValid(next)) return
+      const moved = reshapeBox(s.box, s.M, next)
+      last.current = moved
+      onEdit(moved, false)
+    },
+    (moved) => {
+      if (moved && last.current) onEdit(last.current, true)
+      start.current = null
+      last.current = null
+    },
+  )
+  const addAt = (i: number) => {
+    const a = pts[i]
+    const c = pts[(i + 1) % pts.length]
+    const mid: Pt2 = [snap((a[0] + c[0]) / 2), snap((a[1] + c[1]) / 2)]
+    const next = [...pts.slice(0, i + 1), mid, ...pts.slice(i + 1)]
+    // a point on a straight side changes nothing yet: keep it as a corner to drag
+    onEdit({ ...b, outline: next }, true)
+    onSelect(i + 1)
+  }
+  const ws = walls(b)
+  const outlinePts = [...pts, pts[0]].map(([x, z]) => W(x, z))
+  const hover = (k: string) => ({
+    onPointerOver: (e: ThreeEvent<PointerEvent>) => {
+      e.stopPropagation()
+      setHot(k)
+      document.body.style.cursor = k.startsWith('c') ? 'grab' : 'copy'
+    },
+    onPointerOut: () => {
+      setHot(null)
+      document.body.style.cursor = ''
+    },
+  })
+  return (
+    <group>
+      <Lines pts={outlinePts} color={BLUE} onTop />
+      {ws.map((w, i) => {
+        const { len, dx, dz, angled } = wallSize(w)
+        const mx = (w.a[0] + w.b[0]) / 2
+        const mz = (w.a[1] + w.b[1]) / 2
+        // the length sits just outside the side, clear of its + dot
+        const n = wallNormal(b, w)
+        const off = Math.min(6, Math.max(2.5, len * 0.12))
+        return (
+          <group key={`w${i}`}>
+            <Label text={angled ? `${fmt(len)}" (${fmt(dx)} x ${fmt(dz)})` : `${fmt(len)}"`} position={W(mx + n.x * off, mz + n.z * off)} bg="#ffffffee" fg="#1f2328" size={0.026} />
+            <Dot
+              at={W(mx, mz)}
+              color={hot === `m${i}` ? ORANGE : BLUE}
+              r={0.009}
+              {...hover(`m${i}`)}
+              onClick={(e: ThreeEvent<MouseEvent>) => {
+                e.stopPropagation()
+                addAt(i)
+              }}
+            />
+            <Label text="+" position={W(mx, mz)} bg="#00000000" fg="#ffffff" size={0.03} />
+          </group>
+        )
+      })}
+      {pts.map(([x, z], i) => (
+        <Dot
+          key={`c${i}-${pts.length}`}
+          at={W(x, z)}
+          color={sel === i || hot === `c${i}` ? BLUE : ORANGE}
+          userData={{ corner: i }}
+          {...hover(`c${i}`)}
+          {...drag}
+          onClick={(e: ThreeEvent<MouseEvent>) => {
+            e.stopPropagation()
+            onSelect(i)
+          }}
+        />
+      ))}
+    </group>
+  )
 }
 
 /** Plane facing the camera that contains a line, for dragging along it. */
@@ -775,7 +917,7 @@ function openingAt(pl: Placed, point: THREE.Vector3): string | null {
 }
 
 export function Viewport(props: Props) {
-  const { design, placed, xray, selected, selOpening, selFace, onSelectFace, target, placing, onSelect, onSelectOpening, onEditBox, onPlace, present, showMarks, showSizes, apiRef } = props
+  const { design, placed, xray, selected, selOpening, selFace, onSelectFace, target, placing, onSelect, onSelectOpening, onEditBox, onPlace, present, showMarks, showSizes, apiRef, shapeEdit, selCorner, onSelectCorner } = props
   const [hover, setHover] = useState<{ face: Face; u: number; v: number } | null>(null)
   const floor = useMemo(() => {
     const b = bounds(placed)
@@ -876,6 +1018,8 @@ export function Viewport(props: Props) {
               e.stopPropagation()
               if (e.delta > 4 || justDragged()) return
               if (placingHere) {
+                // no openings in a wall cut at an angle (yet)
+                if (onCutWall(pl.piece as Box, e.point.clone().applyMatrix4(boxMatrix(pl).invert()))) return
                 const s = spotOn(pl, e.point, placing)
                 setHover(null)
                 onPlace(pl.piece.id, s.face, s.u, s.v)
@@ -887,6 +1031,7 @@ export function Viewport(props: Props) {
                 const id = openingAt(pl, e.point)
                 const o = id ? b.openings.find((x) => x.id === id) : undefined
                 onSelect(pl.piece.id)
+                if (!o && onCutWall(b, e.point.clone().applyMatrix4(boxMatrix(pl).invert()))) return
                 if (o && !o.full) onSelectOpening(pl.piece.id, o.id)
                 else onSelectFace(pl.piece.id, o ? o.face : faceAt(b, e.point.clone().applyMatrix4(boxMatrix(pl).invert())))
               } else onSelect(pl.piece.id)
@@ -895,7 +1040,10 @@ export function Viewport(props: Props) {
         )
       })}
 
-      {editing && !placing && (
+      {editing && !placing && shapeEdit && !selBox.piece.parentId && (
+        <ShapeHandles pl={selBox} sel={selCorner} onSelect={onSelectCorner} onEdit={(b, fin) => onEditBox(selBox.piece.id, b, fin)} />
+      )}
+      {editing && !placing && !(shapeEdit && !selBox.piece.parentId) && (
         <>
           {FACES.filter((f) => !selBox.piece.parentId || (selBox.piece as Box).openings[0]?.face !== f).map((f) => (
             <StretchHandle key={f} pl={selBox} face={f} onEdit={(b, fin) => onEditBox(selBox.piece.id, b, fin)} />

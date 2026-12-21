@@ -1,5 +1,7 @@
 import type { Placed } from '../lib/assembly'
-import { MIN_SIZE, clampOpening, fromLayout, layout, spacerLayout } from '../lib/boxedit'
+import * as THREE from 'three'
+import { MIN_SIZE, boxMatrix, clampOpening, reshapeBox, fromLayout, layout, spacerLayout } from '../lib/boxedit'
+import { isShaped, isValid, outlineOf, sideSpans, simplify, stretchOutline, type Pt2 } from '../lib/outline'
 import { bendAxis } from '../lib/geometry'
 import { defaultGauge, faceName as faceNameOf, openingFits, openingLabel, profileText, rect, round, setFaceOpen, title } from '../lib/defaults'
 import { faceAxes } from '../lib/geometry'
@@ -19,7 +21,6 @@ interface Props {
   onPlacing: (p: Placing) => void
   /** Openings of this box that another box sits in. */
   joined: string[]
-  onMountBox: (face: Face) => void
   /** This box sits on another box: where, and how to move it. */
   mount?: { host: Box; hole: Opening; joint: Opening; hostMark: number; onMove: (across: number, up: number) => void; onJoint: (closed: boolean) => void }
   onChange: (fn: (p: Piece) => Piece) => void
@@ -30,12 +31,21 @@ interface Props {
   ext?: Extension
   /** The piece it belongs to, for the heading. */
   rootTitle?: string
+  /** Shape editing (a box on its own): on or off, and the corner picked. */
+  shape?: ShapeEdit
+}
+
+export interface ShapeEdit {
+  on: boolean
+  onToggle: (on: boolean) => void
+  corner: number | null
+  onCorner: (i: number | null) => void
 }
 
 const GAUGES = [28, 26, 24, 22, 20, 18, 16]
 const FACES: Face[] = ['top', 'bottom', 'left', 'right', 'front', 'back']
 
-export function Inspector({ pl, selOpening, onSelectOpening, selFace, onSelectFace, joined, onMountBox, mount, placing, onPlacing, onChange, onDelete, onDuplicate, onFixJoint, ext, rootTitle }: Props) {
+export function Inspector({ pl, selOpening, onSelectOpening, selFace, onSelectFace, joined, mount, placing, onPlacing, onChange, onDelete, onDuplicate, onFixJoint, ext, rootTitle, shape }: Props) {
   const p = pl.piece
   const set = <K extends keyof Piece>(k: K, v: Piece[K]) => onChange((x) => ({ ...x, [k]: v }) as Piece)
 
@@ -127,11 +137,11 @@ export function Inspector({ pl, selOpening, onSelectOpening, selFace, onSelectFa
             selFace={selFace}
             onSelectFace={onSelectFace}
             joined={joined}
-            onMountBox={onMountBox}
             placing={placing}
             onPlacing={onPlacing}
             onChange={(fn) => onChange((x) => fn(x as Box))}
             ext={ext}
+            shape={shape && !p.parentId ? { ...shape, M: boxMatrix(pl) } : undefined}
           />
         )}
       </section>
@@ -212,6 +222,82 @@ export function Inspector({ pl, selOpening, onSelectOpening, selFace, onSelectFa
   )
 }
 
+/** A custom shape can cut a whole side away at an angle: then that side is gone. */
+const hasFace = (b: Box, f: Face) => f === 'top' || f === 'bottom' || !isShaped(b) || sideSpans(b, f).length > 0
+
+/**
+ * A box's shape seen from the top: turn on shape editing to drag its corners,
+ * add corners, or type where a corner goes (from the left side and the front).
+ */
+function ShapeCard({ p, shape, onChange }: { p: Box; shape: ShapeEdit & { M: THREE.Matrix4 }; onChange: (fn: (b: Box) => Box) => void }) {
+  const pts = outlineOf(p)
+  const i = shape.corner !== null && shape.corner < pts.length ? shape.corner : null
+  // the box stays where it is on screen when its overall size changes
+  const apply = (b: Box, next: Pt2[]): Box => reshapeBox(b, shape.M, next)
+  const setCorner = (x: number, z: number) =>
+    onChange((b) => {
+      const cur = outlineOf(b)
+      const next = cur.map((q, k) => (k === i ? ([x, z] as Pt2) : q))
+      return isValid(next) ? apply(b, next) : b
+    })
+  return (
+    <div className="shape-card">
+      <div className="shape-head">
+        <h4>Shape</h4>
+        <button className={shape.on ? 'on' : ''} onClick={() => shape.onToggle(!shape.on)}>
+          {shape.on ? 'Done' : 'Edit shape'}
+        </button>
+      </div>
+      {shape.on ? (
+        <p className="hint">
+          Seen from the top. Drag an orange dot to move a corner. Click a <b>+</b> on a side to add a corner there, then drag it in or out (an L, a notch, a cut corner).
+        </p>
+      ) : (
+        <p className="hint">{isShaped(p) ? `Custom shape, ${pts.length} corners.` : 'A plain rectangle. Edit shape to cut corners, notch it or make an L.'}</p>
+      )}
+      {shape.on && i !== null && (
+        <div className="corner">
+          <div className="corner-head">
+            <strong>Corner {i + 1}</strong>
+            <button
+              disabled={pts.length <= 3}
+              onClick={() => {
+                onChange((b) => {
+                  const next = outlineOf(b).filter((_, k) => k !== i)
+                  return isValid(next) ? apply(b, next) : b
+                })
+                shape.onCorner(null)
+              }}
+            >
+              Remove corner
+            </button>
+          </div>
+          <div className="row2">
+            <Dim label="From left side" value={pts[i][0] + p.w / 2} onChange={(v) => setCorner(v - p.w / 2, pts[i][1])} />
+            <Dim label="From front" value={p.l / 2 - pts[i][1]} onChange={(v) => setCorner(pts[i][0], p.l / 2 - v)} />
+          </div>
+        </div>
+      )}
+      {isShaped(p) && (
+        <button
+          className="link"
+          onClick={() => {
+            onChange((b) => {
+              const { outline: _drop, ...rest } = b
+              void _drop
+              return { ...rest, openings: rest.openings.map((op) => clampOpening(rest, op)) }
+            })
+            shape.onCorner(null)
+          }}
+        >
+          Back to a plain rectangle
+        </button>
+      )}
+      {shape.on && pts.length > 4 && simplify(pts).length < pts.length && <p className="hint">Corners on a straight side are dropped when you're done.</p>}
+    </div>
+  )
+}
+
 function BoxFields({
   p,
   selOpening,
@@ -219,20 +305,20 @@ function BoxFields({
   selFace,
   onSelectFace,
   joined,
-  onMountBox,
   placing,
   onPlacing,
   onChange,
   ext,
+  shape,
 }: {
   ext?: Extension
+  shape?: ShapeEdit & { M: THREE.Matrix4 }
   p: Box
   selOpening: string | null
   onSelectOpening: (id: string | null) => void
   selFace: Face | null
   onSelectFace: (f: Face | null) => void
   joined: string[]
-  onMountBox: (face: Face) => void
   placing: Placing
   onPlacing: (p: Placing) => void
   onChange: (fn: (b: Box) => Box) => void
@@ -242,6 +328,8 @@ function BoxFields({
   const resize = (key: 'w' | 'h' | 'l', v: number) =>
     onChange((b) => {
       const nb = { ...b, [key]: v }
+      // a custom shape grows from the middle and keeps its cuts the same size
+      if (isShaped(b) && key !== 'h') nb.outline = stretchOutline(outlineOf(b), key === 'w' ? 'x' : 'z', b[key], v, 1)
       return { ...nb, openings: nb.openings.map((o) => clampOpening(nb, o)) }
     })
   // An extension's faces and sizes are named the way the piece's are: its
@@ -267,7 +355,9 @@ function BoxFields({
           )
         })}
       </div>
-      {!p.parentId && <p className="hint">Or drag the orange arrows on the box to stretch it.</p>}
+      {!p.parentId && !shape?.on && <p className="hint">Or drag the orange arrows on the box to stretch it.</p>}
+      {shape && <ShapeCard p={p} shape={shape} onChange={onChange} />}
+      {!isShaped(p) && (
       <div className="bends">
         <Dim
           label="Inside bend radius"
@@ -294,11 +384,12 @@ function BoxFields({
         )}
         <p className="hint">0 is a sharp corner. The four long edges bend round; the ends stay square.</p>
       </div>
+      )}
 
       <h4>Faces</h4>
       <p className="hint">Click a face here or on the box, then set it open or closed.</p>
       <div className="faces">
-        {FACES.map((f) => {
+        {FACES.filter((f) => hasFace(p, f)).map((f) => {
           const open = p.openings.some((o) => o.face === f && o.full && !o.blank)
           return (
             <button key={f} className={`face ${open ? 'open' : ''} ${selFace === f ? 'on' : ''}`} onClick={() => onSelectFace(selFace === f ? null : f)}>
@@ -308,7 +399,7 @@ function BoxFields({
           )
         })}
       </div>
-      {selFace && <FaceCard p={p} face={selFace} name={faceName(selFace)} onChange={onChange} onMountBox={() => onMountBox(selFace)} />}
+      {selFace && <FaceCard p={p} face={selFace} name={faceName(selFace)} onChange={onChange} />}
 
       <h4>Openings</h4>
       {placing ? (
@@ -345,7 +436,7 @@ function BoxFields({
                 <label className="field">
                   <span>Face</span>
                   <select value={o.face} onChange={(e) => setOpening(o.id, (x) => clampOpening(p, { ...x, face: e.target.value as Face }))}>
-                    {FACES.map((f) => (
+                    {FACES.filter((f) => hasFace(p, f)).map((f) => (
                       <option key={f} value={f}>
                         {faceName(f)}
                       </option>
@@ -399,7 +490,7 @@ function BoxFields({
 }
 
 /** Open or close one whole face; an open face can have a collar (to slip onto a unit). */
-function FaceCard({ p, face, name, onChange, onMountBox }: { p: Box; face: Face; name: string; onChange: (fn: (b: Box) => Box) => void; onMountBox: () => void }) {
+function FaceCard({ p, face, name, onChange }: { p: Box; face: Face; name: string; onChange: (fn: (b: Box) => Box) => void }) {
   const full = p.openings.find((o) => o.face === face && o.full)
   const f = faceAxes(face, p.w, p.h, p.l)
   const locked = !!p.parentId && p.openings[0]?.face === face
@@ -447,11 +538,6 @@ function FaceCard({ p, face, name, onChange, onMountBox }: { p: Box; face: Face;
           ]}
           onChange={(v) => onChange((b) => setFaceOpen(b, face, v === 'open'))}
         />
-      )}
-      {!full && !locked && (
-        <button onClick={onMountBox} title="A second box joined on this face: it cuts its own hole and you can sink it in">
-          + Put a box on this face
-        </button>
       )}
       {!full && holes > 0 && <p className="hint">Opening it removes the {holes} opening{holes > 1 ? 's' : ''} on this face.</p>}
       {full && !locked && (

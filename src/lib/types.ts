@@ -96,6 +96,11 @@ export interface Box extends Base {
   radius?: number
   /** Which way the bends run: along the width, height or depth. Unset: the longest side. */
   bendAlong?: 'w' | 'h' | 'l'
+  /**
+   * Custom shape seen from the top: corners [x, z] in box axes, centered on the box
+   * (w and l are its overall size). Missing = a plain rectangle.
+   */
+  outline?: [number, number][]
 }
 
 export interface Cap extends Base {

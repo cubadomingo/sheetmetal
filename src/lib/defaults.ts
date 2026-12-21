@@ -1,4 +1,5 @@
 import type { Extension } from './extension'
+import { isShaped, outlineOf, simplify } from './outline'
 import type { Box, Cap, Design, Elbow, Face, Opening, Piece, Profile, Straight, Transition } from './types'
 import { layout, spacerLayout } from './boxedit'
 import { bendAxis, boxBends } from './geometry'
@@ -313,8 +314,10 @@ export function sizeText(p: Piece, lang: Lang = 'en'): string {
       return `${profileText(p.from, lang)} ${es ? 'a' : 'to'} ${profileText(p.to, lang)}`
     case 'elbow':
       return profileText(p.profile, lang)
-    case 'box':
-      return `${fmt(p.w)} ${w.wShort} x ${fmt(p.h)} ${w.hShort} x ${fmt(p.l)} ${w.dShort}`
+    case 'box': {
+      const size = `${fmt(p.w)} ${w.wShort} x ${fmt(p.h)} ${w.hShort} x ${fmt(p.l)} ${w.dShort}`
+      return isShaped(p) ? `${size} ${es ? 'total, forma especial' : 'overall, custom shape'}` : size
+    }
     case 'cap':
       return profileText(p.profile, lang)
   }
@@ -512,6 +515,10 @@ export function specRows(p: Piece, lang: Lang = 'en', opts: { joint?: (o: Openin
       break
     case 'box':
       rows.push([W.width, fmtIn(p.w)], [W.height, fmtIn(p.h)], [W.depth, fmtIn(p.l)])
+      if (isShaped(p)) {
+        const n = simplify(outlineOf(p)).length
+        rows.push([es ? 'Forma' : 'Shape', es ? `Especial, ${n} lados: ver el contorno visto desde arriba (ancho y fondo son la medida total)` : `Custom, ${n} sides: see the outline from the top (width and depth are the overall size)`])
+      }
       p.openings.forEach((o) => {
         rows.push([`${openingLabel(p, o, lang)} · ${faceName(o.face, lang)}`, opts.joint?.(o) ?? openingText(p, o, lang)])
       })

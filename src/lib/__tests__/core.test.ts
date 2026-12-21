@@ -3,12 +3,13 @@ import * as THREE from 'three'
 import { fmt, parseIn } from '../units'
 import { build } from '../geometry'
 import { exampleDesign, newBox, setFaceOpen, openingLabel, newElbow, newSlotPlenum, newTransition, opening, openingFits, rect, round, roundFor } from '../defaults'
-import { boxMatrix, edgeGaps, faceAt, fromLayout, layout, openingCenter, spacerLayout, stretchBox } from '../boxedit'
+import { boxMatrix, edgeGaps, faceAt, fromLayout, layout, onCutWall, openingCenter, spacerLayout, stretchBox } from '../boxedit'
 import type { Box } from '../types'
 import { addPiece, mergedBuilt, mountBox, place, shopPieces, updatePiece } from '../assembly'
 import { boxBounds, drawViews, isoView, reach } from '../drawing'
 import { extensionJointText, extensionSize, gapText, reachText, spacerNotes, specRows, sizeText, title } from '../defaults'
 import { extensionOf, extensionSizeLabels } from '../extension'
+import { isShaped, isValid, outlineOf, sideSpans, wallNormal, wallSize, walls, withOutline } from '../outline'
 
 const pos = (m: THREE.Matrix4) => new THREE.Vector3().setFromMatrixPosition(m)
 const fwd = (m: THREE.Matrix4) => new THREE.Vector3(0, 0, 1).transformDirection(m)
@@ -484,5 +485,95 @@ describe('spacer drawing notes', () => {
     expect(n.spacing).toBe('16" on center; the first one 16" from the left side')
     expect(n.plate).toBe('4 pcs: flat 1" x 1" plate, set on edge from long side to long side, 1" in from the mouth')
     expect(spacerNotes(b, b.openings[0], 'es')!.spacing).toBe('A 16" de centro a centro; el primero a 16" del lado izquierdo')
+  })
+})
+
+describe('custom shapes', () => {
+  const surface = (g: THREE.BufferGeometry) => {
+    const a = g.getAttribute('position')
+    const ix = g.getIndex()
+    let s = 0
+    const t = new THREE.Triangle()
+    const n = ix ? ix.count : a.count
+    for (let i = 0; i < n; i += 3) {
+      const at = (k: number) => new THREE.Vector3().fromBufferAttribute(a, ix ? ix.getX(k) : k)
+      t.set(at(i), at(i + 1), at(i + 2))
+      s += t.getArea()
+    }
+    return s
+  }
+  // 40 x 10 x 30 with the front-right corner cut 6 x 8
+  const cut = (): Box => {
+    const b = newBox(40, 10, 30)
+    return withOutline(b, [
+      [-20, -15],
+      [20, -15],
+      [20, 7],
+      [14, 15],
+      [-20, 15],
+    ]).box
+  }
+
+  it('builds the walls of a cut corner', () => {
+    const b = cut()
+    expect(isShaped(b)).toBe(true)
+    const w = walls(b)
+    expect(w.map((x) => x.face)).toEqual(['back', 'right', null, 'front', 'left'])
+    expect(wallSize(w[2])).toMatchObject({ len: 10, dx: 6, dz: 8, angled: true })
+    expect(sideSpans(b, 'front')).toEqual([[-20, 14]])
+    // closed box: top + bottom + every wall
+    const plan = 40 * 30 - (6 * 8) / 2
+    const perim = 40 + 22 + 10 + 34 + 30
+    expect(surface(build(b).geometry)).toBeCloseTo(2 * plan + perim * 10, 1)
+  })
+
+  it('walls face out', () => {
+    const b = cut()
+    const n = wallNormal(b, walls(b)[2])
+    expect(n.x).toBeCloseTo(0.8)
+    expect(n.z).toBeCloseTo(0.6)
+    expect(wallNormal(b, walls(b)[0]).z).toBeCloseTo(-1)
+  })
+
+  it('fits the box to the outline and keeps openings in place', () => {
+    const b = { ...newBox(40, 10, 30), openings: [opening({ face: 'top', u: 5, v: 0, profile: rect(4, 4), collar: 0 })] }
+    // pull the right side out 10 with a notch: overall width grows to 50
+    const { box, shift } = withOutline(b, [
+      [-20, -15],
+      [30, -15],
+      [30, 15],
+      [-20, 15],
+    ])
+    expect(box.w).toBe(50)
+    expect(box.outline).toBeUndefined()
+    expect(shift.x).toBe(5)
+    expect(box.openings[0].u).toBe(0)
+  })
+
+  it('a stretched box keeps the cut the same size', () => {
+    const b = cut()
+    const { box } = stretchBox(b, 'right', 50)
+    const w = walls(box)
+    expect(wallSize(w[2])).toMatchObject({ dx: 6, dz: 8 })
+    expect(box.w).toBe(50)
+  })
+
+  it('rejects a shape whose sides cross', () => {
+    expect(
+      isValid([
+        [0, 0],
+        [10, 10],
+        [10, 0],
+        [0, 10],
+      ]),
+    ).toBe(false)
+    expect(isValid(outlineOf(cut()))).toBe(true)
+  })
+
+  it('a cut wall is not a face to click', () => {
+    const b = cut()
+    expect(onCutWall(b, new THREE.Vector3(17, 0, 11))).toBe(true)
+    expect(onCutWall(b, new THREE.Vector3(0, 0, 15))).toBe(false)
+    expect(faceAt(b, new THREE.Vector3(0, 0, 15))).toBe('front')
   })
 })

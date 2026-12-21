@@ -7,15 +7,15 @@ Open source under [MIT-0](LICENSE). It runs entirely in the browser; nothing is 
 ## What it does
 
 - **Design one piece at a time.** Type a box size (`7'` x `2'` x `3'`), then drag the arrows on its faces to stretch it or type exact sizes.
+- **Custom shapes.** Edit shape shows the box from the top as dots on its corners: drag a corner, or click the + on a side to add a corner there and drag it in or out. That makes L's, notches, angled and cut corners; you can also type where a corner goes. The shop sheet gets the outline from the top with every side's length (angled sides also say how far they cut each way).
 - **Open or closed faces.** Click any face and set it open or closed (with an optional collar, and a flange turned in as a lip or out past the box); open faces show open in 3D and are marked OPEN on the shop drawings.
-- **Collars.** Put a box on any face of another box and it becomes a collar coming out of that face: the hole cuts itself and follows the collar when you resize or drag it, and you set how far it sticks out (and sinks in). It is part of the same piece: one entry, one drawing, no seam where it runs flush. Open through or closed off where it joins.
 - **Spacers.** Type how many spacers go in a long opening and they space themselves evenly: flat plates set on edge inside, so thin metal doesn't bow.
 - **See the inside.** The inside (air side) of the metal is teal, the outside grey; See-through shows into closed boxes.
 - **Openings where you click.** Pick round, rect or a whole open face, click a face of the box, then drag the opening around. Its center from the face edges shows as you go, the way the shop lays it out.
 - **Optional joining.** Click an opening and hang a transition, boot, duct or elbow on it. A round piece on a rectangular opening gets a smooth square-to-round between them automatically.
 - **Real shop geometry.** Square to round is the shop construction (four flat triangles and four corner cones). Round elbows are gored with half end pieces and miter joints through the bend axis.
 - **Client view** hides the grid and labels every opening with its size. **Export image** saves a PNG.
-- **Shop sheet (takeoff):** a render of the design, a cut list (mark, piece, size, gauge, quantity, notes) and, for every piece, its own page: a dimensioned isometric (hidden lines taken out), where each collar goes (gaps from every edge, centered or flush, and a side view of how far it sticks out), every spacer located, dimensioned face views, and every size the shop needs. Print it or save it as a PDF.
+- **Shop sheet (takeoff):** a render of the design, a cut list (mark, piece, size, gauge, quantity, notes) and, for every piece, its own page: a dimensioned isometric (hidden lines taken out), every spacer located, dimensioned face views, and every size the shop needs. Print it or save it as a PDF.
 - **English or Spanish.** The whole shop sheet switches language with one click.
 - Sizes are inches. Type `12 1/2`, `12-1/2`, `12.5` or `2'6`; drawings read in fractions to 1/16".
 - Gauges start from a size-based default and can be set per piece.
@@ -41,6 +41,7 @@ corepack pnpm build
 | `src/lib/boxedit.ts` | Stretching boxes, keeping openings on their faces, shop layout of openings |
 | `src/lib/defaults.ts` | New pieces, presets, default gauges, text for lists and sheets |
 | `src/lib/drawing.ts` | Line drawings for the shop sheet: face views and the isometric (hidden lines removed) |
+| `src/lib/outline.ts` | Custom shapes: a box's outline from the top, its walls, fitting the box to it |
 | `src/lib/extension.ts` | Collars: a box set into another, described from the piece it comes out of |
 | `src/lib/i18n.ts` | Shop sheet words in English and Spanish |
 | `src/lib/units.ts` | Fraction formatting and parsing |

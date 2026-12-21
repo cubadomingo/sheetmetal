@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { dedupe, isShaped, outlineOf, sideSpans, wallNormal, walls } from './outline'
 import type { Box, Cap, Elbow, Face, Opening, Piece, Profile, Straight, Transition, Turn } from './types'
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
@@ -378,18 +379,64 @@ export function boxBends(p: Box) {
   return { r, axis, half, bent }
 }
 
+/** The cut for an opening, in its face's coordinates. */
+function holePath(o: Opening): THREE.Path {
+  const hole = new THREE.Path()
+  if (o.profile.shape === 'round') hole.absarc(o.u, o.v, o.profile.d / 2, 0, Math.PI * 2, true)
+  else {
+    const { w, h } = o.profile
+    hole.moveTo(o.u - w / 2, o.v - h / 2)
+    hole.lineTo(o.u - w / 2, o.v + h / 2)
+    hole.lineTo(o.u + w / 2, o.v + h / 2)
+    hole.lineTo(o.u + w / 2, o.v - h / 2)
+    hole.closePath()
+  }
+  return hole
+}
+
 function box(p: Box): Built {
   const m = new Mesh()
   const faces: Face[] = ['front', 'back', 'left', 'right', 'top', 'bottom']
   const ports: Port[] = []
   const hasInlet = p.parentId !== null && p.openings.length > 0
-  const bends = boxBends(p)
+  const shaped = isShaped(p)
+  // a custom shape is brake-formed with sharp corners
+  const bends = boxBends(shaped ? { ...p, radius: 0 } : p)
   const { r } = bends
   for (const face of faces) {
     const f = faceAxes(face, p.w, p.h, p.l)
     const here = p.openings.filter((o) => o.face === face)
     const toBox = new THREE.Matrix4().makeBasis(f.u, f.v, f.n).setPosition(f.center)
-    if (!here.some((o) => o.full && !o.blank)) {
+    if (shaped && !here.some((o) => o.full && !o.blank)) {
+      // a custom shape: the top and bottom follow the outline, each side keeps the stretches that still have metal
+      const face2 = (pts: [number, number][]) => {
+        const shape = new THREE.Shape()
+        pts.forEach(([a, c], i) => (i === 0 ? shape.moveTo(a, c) : shape.lineTo(a, c)))
+        shape.closePath()
+        return shape
+      }
+      const pieces: { shape: THREE.Shape; has: (o: Opening) => boolean }[] = []
+      if (face === 'top' || face === 'bottom') {
+        const pts = dedupe(outlineOf(p)).map(([x, z]) => [x, face === 'top' ? -z : z] as [number, number])
+        pieces.push({ shape: face2(pts), has: () => true })
+      } else
+        for (const [u0, u1] of sideSpans(p, face))
+          pieces.push({
+            shape: face2([
+              [u0, -f.dv / 2],
+              [u1, -f.dv / 2],
+              [u1, f.dv / 2],
+              [u0, f.dv / 2],
+            ]),
+            has: (o) => o.u >= u0 - 1e-3 && o.u <= u1 + 1e-3,
+          })
+      for (const { shape, has } of pieces) {
+        for (const o of here) if (!o.blank && !o.full && has(o)) shape.holes.push(holePath(o))
+        const g = new THREE.ShapeGeometry(shape, 24)
+        g.applyMatrix4(toBox)
+        m.add(g)
+      }
+    } else if (!here.some((o) => o.full && !o.blank)) {
       const shape = new THREE.Shape()
       const isEnd = Math.abs(f.n.dot(bends.axis)) > 0.5
       const U = f.du / 2
@@ -426,20 +473,7 @@ function box(p: Box): Built {
         shape.lineTo(u0, v1)
       }
       shape.closePath()
-      for (const o of here) {
-        if (o.blank || o.full) continue
-        const hole = new THREE.Path()
-        if (o.profile.shape === 'round') hole.absarc(o.u, o.v, o.profile.d / 2, 0, Math.PI * 2, true)
-        else {
-          const { w, h } = o.profile
-          hole.moveTo(o.u - w / 2, o.v - h / 2)
-          hole.lineTo(o.u - w / 2, o.v + h / 2)
-          hole.lineTo(o.u + w / 2, o.v + h / 2)
-          hole.lineTo(o.u + w / 2, o.v - h / 2)
-          hole.closePath()
-        }
-        shape.holes.push(hole)
-      }
+      for (const o of here) if (!o.blank && !o.full) shape.holes.push(holePath(o))
       const g = new THREE.ShapeGeometry(shape, 24)
       g.applyMatrix4(toBox)
       m.add(g)
@@ -482,6 +516,26 @@ function box(p: Box): Built {
       })
     }
   }
+  // the walls a custom shape cut at an angle or set in: plain flat panels
+  if (shaped)
+    for (const w of walls(p)) {
+      if (w.face) continue
+      const n = wallNormal(p, w)
+      const v = new THREE.Vector3(0, 1, 0)
+      const u = v.clone().cross(n)
+      const a = new THREE.Vector3(w.a[0], 0, w.a[1])
+      const c = new THREE.Vector3(w.b[0], 0, w.b[1])
+      const len = a.distanceTo(c)
+      const shape = new THREE.Shape()
+      shape.moveTo(-len / 2, -p.h / 2)
+      shape.lineTo(len / 2, -p.h / 2)
+      shape.lineTo(len / 2, p.h / 2)
+      shape.lineTo(-len / 2, p.h / 2)
+      shape.closePath()
+      const g = new THREE.ShapeGeometry(shape)
+      g.applyMatrix4(new THREE.Matrix4().makeBasis(u, v, n).setPosition(a.add(c).multiplyScalar(0.5)))
+      m.add(g)
+    }
   // the bends themselves: a quarter round along each bent edge
   if (r > 0) {
     const sides = FACE_NORMALS.map(([, n]) => n).filter((n) => Math.abs(n.dot(bends.axis)) < 0.5)
