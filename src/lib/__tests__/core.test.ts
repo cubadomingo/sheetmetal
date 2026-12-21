@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { fmt, parseIn } from '../units'
-import { build } from '../geometry'
+import { build, faceAxes } from '../geometry'
 import { exampleDesign, newBox, setFaceOpen, openingLabel, newElbow, newSlotPlenum, newTransition, opening, openingFits, rect, round, roundFor } from '../defaults'
 import { boxMatrix, edgeGaps, faceAt, fromLayout, layout, onCutWall, openingCenter, spacerLayout, stretchBox } from '../boxedit'
-import type { Box } from '../types'
+import type { Box, Design } from '../types'
 import { addPiece, mergedBuilt, mountBox, place, shopPieces, updatePiece } from '../assembly'
 import { boxBounds, drawViews, isoView, reach } from '../drawing'
 import { extensionJointText, extensionSize, gapText, reachText, spacerNotes, specRows, sizeText, title } from '../defaults'
 import { extensionOf, extensionSizeLabels } from '../extension'
 import { isShaped, isValid, outlineOf, sideSpans, wallNormal, wallSize, walls, withOutline, type Pt2 } from '../outline'
+import { mergeBoxes } from '../merge'
 import { boxFromOutline, faceRect, grabAt, notchOut, parseTyped, penLength, penPoint, pullHeight, pushWall, rectFrom, rectOnFace, topRectOutline } from '../tools'
 
 const pos = (m: THREE.Matrix4) => new THREE.Vector3().setFromMatrixPosition(m)
@@ -645,5 +646,63 @@ describe('drawing tools', () => {
     expect(penPoint([0, 0], [20, 1])).toEqual({ pt: [20, 0], locked: 'x' })
     expect(penPoint([0, 0], [10, 10]).locked).toBeNull()
     expect(penLength([0, 0], [3, 4], 10)).toEqual([6, 8])
+  })
+})
+
+describe('merging boxes', () => {
+  const two = (kidPos: [number, number, number], kid = newBox(20, 20, 16)) => {
+    const host = { ...newBox(24, 24, 24), name: 'Big', pos: [0, 12, 0] as [number, number, number] }
+    const k = { ...kid, name: 'Small', pos: kidPos, openings: [opening({ face: 'left', u: 0, v: 0, profile: rect(8, 6), collar: 2 })] }
+    const d: Design = { ...exampleDesign(), pieces: [host, k] }
+    return { d, host, k }
+  }
+  const worldBounds = (d: Design, id: string) => {
+    const pl = place(d).get(id)!
+    pl.built.geometry.computeBoundingBox()
+    return pl.built.geometry.boundingBox!.clone().applyMatrix4(pl.world)
+  }
+
+  it('a box against a side becomes part of the piece, in the same spot', () => {
+    // small box flat against the big one's left side, sitting on the floor
+    const { d, k } = two([-22, 10, 0])
+    const before = worldBounds(d, k.id)
+    const r = mergeBoxes(d, k.id, d.pieces[0].id)
+    if ('error' in r) throw new Error(r.error)
+    expect(shopPieces(place(r.design))).toHaveLength(1)
+    const after = worldBounds(r.design, k.id)
+    for (const key of ['x', 'y', 'z'] as const) {
+      expect(after.min[key]).toBeCloseTo(before.min[key], 3)
+      expect(after.max[key]).toBeCloseTo(before.max[key], 3)
+    }
+    const kid = r.design.pieces.find((p) => p.id === k.id) as Box
+    expect(kid.name).toBe('Small')
+    // its own opening is still on its far end, facing left
+    const o = kid.openings[1]
+    const pl = place(r.design).get(k.id)!
+    const n = faceAxes(o.face, 1, 1, 1).n.transformDirection(boxMatrix(pl))
+    expect(n.x).toBeCloseTo(-1)
+  })
+
+  it('a box stuck partly into another sinks in', () => {
+    const { d, k } = two([-20, 10, 0])
+    const r = mergeBoxes(d, d.pieces[0].id, k.id)
+    if ('error' in r) throw new Error(r.error)
+    const kid = r.design.pieces.find((p) => p.id === k.id) as Box
+    expect(kid.sink).toBe(2)
+  })
+
+  it('a box standing off slides over to touch', () => {
+    const { d, k } = two([-40, 10, 0])
+    const r = mergeBoxes(d, k.id, d.pieces[0].id)
+    if ('error' in r) throw new Error(r.error)
+    const after = worldBounds(r.design, k.id)
+    expect(after.max.x).toBeCloseTo(-12, 3)
+    // 20" of box plus the 2" collar on its far end
+    expect(after.min.x).toBeCloseTo(-34, 3)
+  })
+
+  it('refuses a box too big for any face of the other', () => {
+    const { d, k } = two([-40, 15, 0], newBox(20, 30, 16))
+    expect(mergeBoxes(d, k.id, d.pieces[0].id)).toHaveProperty('error')
   })
 })

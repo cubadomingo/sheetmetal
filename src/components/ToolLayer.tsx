@@ -2,6 +2,7 @@ import { useThree } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { mountBox, updatePiece, type Placed } from '../lib/assembly'
+import { mergeBoxes } from '../lib/merge'
 import { boxMatrix, clampOpening, faceAt, onCutWall, reshapeBox } from '../lib/boxedit'
 import { opening, rect, round } from '../lib/defaults'
 import { faceAxes } from '../lib/geometry'
@@ -62,6 +63,8 @@ type St =
   | { k: 'pullNew'; pts: Pt2[]; d: number }
   | { k: 'pullFace'; id: string; r: FaceRect; d: number }
   | { k: 'pull'; id: string; grab: Grab; base: Design; d: number; origin: THREE.Vector3; axis: THREE.Vector3 }
+  | { k: 'mergeA'; id: string }
+  | { k: 'said'; text: string }
 
 const HINTS: Record<Tool, string> = {
   select: '',
@@ -70,6 +73,7 @@ const HINTS: Record<Tool, string> = {
   pull: 'Push/Pull: click a face of a box, move to push it in or pull it out, click to set. Or type how far and Enter.',
   hole: 'Rect hole: click a corner on a box face, then the opposite corner. Or type 14,8 and Enter.',
   round: 'Round hole: click the center on a box face, move out to size it, click to set. Or type the size and Enter.',
+  merge: 'Merge: click one box, then the box it sits against. They become one piece for the shop.',
 }
 
 /** Points on a face (u, v) to world, through the box's axes. */
@@ -364,6 +368,25 @@ export function ToolLayer({
         }
         break
       }
+      case 'merge': {
+        const id = hit?.pl.piece.kind === 'box' ? hit.pl.piece.id : null
+        if (!id) return
+        if (s.k !== 'mergeA') {
+          setSt({ k: 'mergeA', id })
+          ctx.current.onSelect(id)
+          return
+        }
+        if (id === s.id) return
+        const r = mergeBoxes(ctx.current.design, s.id, id)
+        if ('error' in r) {
+          setSt({ k: 'said', text: r.error })
+          return
+        }
+        ctx.current.onDesign(r.design, 'final')
+        ctx.current.onSelect(r.id)
+        setSt({ k: 'said', text: 'Merged: one piece now. Pick two more, or Space to select.' })
+        break
+      }
       case 'round': {
         if (s.k === 'idle' && fu) setSt({ k: 'round', id: fu.id, face: fu.face, c: fu.uv })
         else if (s.k === 'round' && fu && fu.id === s.id && fu.face === s.face) {
@@ -551,6 +574,8 @@ export function ToolLayer({
         ? { hint: 'Pushed through the top: this cuts a notch out. Click to cut it.', label: 'Notch', value: 'through' }
         : { hint: 'Move out to pull a box out of the face (one piece with it), click to set. Or type how far and Enter.', label: 'Out', value: fmt(s.d) }
     if (s.k === 'pull') return { hint: 'Move to push it in or pull it out, click to set. Or type how far and Enter. Esc cancels.', label: s.d < 0 ? 'In' : 'Out', value: fmt(Math.abs(s.d)) }
+    if (s.k === 'mergeA') return { hint: 'Now click the box it sits against. Esc to pick again.' }
+    if (s.k === 'said') return { hint: s.text }
     if (s.k === 'round') {
       const m = faceUnder(mouse.hit)
       return { hint: 'Move out to size it, click to set. Or type the size and Enter.', label: 'Size', value: m && m.id === s.id ? `${roundSize(s.c, m.uv)} round` : '' }
@@ -658,7 +683,11 @@ export function ToolLayer({
     const g = grabAt(b, mouse.hit.local)
     if (!(b.parentId && g.kind === 'bottom')) draw.push(<GrabOutline key="gh" b={b} M={mouse.hit.M} grab={g} />)
   }
-  if (st.k === 'idle' && tool !== 'pull') {
+  if (tool === 'merge') {
+    const picked = st.k === 'mergeA' ? placed.get(st.id) : undefined
+    if (picked) draw.push(<BoxOutline key="ma" pl={picked} color={BLUE} />)
+    if (mouse.hit && mouse.hit.pl.piece.kind === 'box' && mouse.hit.pl.piece.id !== picked?.piece.id) draw.push(<BoxOutline key="mh" pl={mouse.hit.pl} color="#f08a00" />)
+  } else if (st.k === 'idle' && tool !== 'pull') {
     const fu = faceUnder(mouse.hit)
     if (fu) {
       const pl = placed.get(fu.id)
@@ -701,6 +730,17 @@ function GrabOutline({ b, M, grab }: { b: Box; M: THREE.Matrix4; grab: Grab }) {
     return loop(dedupe(outlineOf(b)).map(([x, z]) => V(x, yy, z).applyMatrix4(M)))
   }, [b, M, grab])
   return <Lines pts={pts} color="#f08a00" onTop />
+}
+
+/** Every edge of a box, drawn over everything: picked for merging. */
+function BoxOutline({ pl, color }: { pl: Placed; color: string }) {
+  const g = useMemo(() => new THREE.EdgesGeometry(pl.built.geometry, 25), [pl.built])
+  useEffect(() => () => g.dispose(), [g])
+  return (
+    <lineSegments geometry={g} matrixAutoUpdate={false} matrix={pl.world} renderOrder={9}>
+      <lineBasicMaterial color={color} depthTest={false} transparent />
+    </lineSegments>
+  )
 }
 
 /** A flat outline on the floor, see-through blue. */

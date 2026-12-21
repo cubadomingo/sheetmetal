@@ -65,8 +65,9 @@ const TOOLS: { id: Tool; label: string; key: string }[] = [
   { id: 'pull', label: 'Push/Pull', key: 'P' },
   { id: 'hole', label: 'Rect hole', key: 'H' },
   { id: 'round', label: 'Round hole', key: 'C' },
+  { id: 'merge', label: 'Merge', key: 'M' },
 ]
-const TOOL_KEYS: Record<string, Tool> = { ' ': 'select', v: 'select', r: 'rect', l: 'pen', p: 'pull', h: 'hole', c: 'round' }
+const TOOL_KEYS: Record<string, Tool> = { ' ': 'select', v: 'select', r: 'rect', l: 'pen', p: 'pull', h: 'hole', c: 'round', m: 'merge' }
 
 function ToolIcon({ id }: { id: Tool }) {
   const p = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinejoin: 'round' as const, strokeLinecap: 'round' as const }
@@ -85,6 +86,13 @@ function ToolIcon({ id }: { id: Tool }) {
         <>
           <rect {...p} x="3" y="4" width="18" height="16" />
           <rect {...p} x="8" y="9" width="8" height="6" strokeDasharray="2 2" />
+        </>
+      )}
+      {id === 'merge' && (
+        <>
+          <rect {...p} x="2.5" y="8" width="9" height="9" />
+          <rect {...p} x="11.5" y="5" width="10" height="12" />
+          <path {...p} d="M11.5 10.5h0" />
         </>
       )}
       {id === 'round' && (
@@ -767,6 +775,10 @@ export default function App() {
               </li>
               <li>
                 <strong>Rect hole</strong> (H) and <strong>Round hole</strong> (C): draw the opening right on a face.
+              </li>
+              <li>
+                <strong>Merge</strong> (M): two boxes drawn side by side? Click one, then the other: one piece for the shop. Push/Pull one first so
+                it sits flat against the other.
               </li>
               <li>
                 <strong>Select</strong> (Space): click a piece to set faces open or closed, gauge, notes. Drag a hole to slide it.
