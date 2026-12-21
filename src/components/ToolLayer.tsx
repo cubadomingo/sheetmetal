@@ -45,6 +45,8 @@ export interface ToolHooks {
   typed: ((text: string) => boolean) | null
   /** Esc: true if the tool had something going to cancel. */
   cancel: (() => boolean) | null
+  /** An arrow key: true if the tool used it. */
+  arrow?: ((key: string) => boolean) | null
 }
 
 const BLUE = '#1d4f91'
@@ -64,7 +66,20 @@ type St =
   | { k: 'pullFace'; id: string; r: FaceRect; d: number }
   | { k: 'pull'; id: string; grab: Grab; base: Design; d: number; origin: THREE.Vector3; axis: THREE.Vector3 }
   | { k: 'mergeA'; id: string }
-  | { k: 'move'; id: string; base: Design; from: THREE.Vector3; self: THREE.Box3; others: THREE.Box3[]; dx: number; dz: number }
+  | {
+      k: 'move'
+      id: string
+      base: Design
+      /** floor: slides on the floor from this point; up: lifts from this point, starting at dy0 */
+      up: boolean
+      from: THREE.Vector3
+      dy0: number
+      self: THREE.Box3
+      others: THREE.Box3[]
+      dx: number
+      dy: number
+      dz: number
+    }
   | { k: 'said'; text: string }
 
 const HINTS: Record<Tool, string> = {
@@ -200,6 +215,7 @@ export function ToolLayer({
   const pullFrom = useRef<THREE.Vector2 | null>(null)
   useLayoutEffect(() => {
     const pulling = st.k === 'pullNew' || st.k === 'pullFace' || st.k === 'pull'
+    if (st.k === 'move') return
     if (!pulling) pullFrom.current = null
     else if (!pullFrom.current) pullFrom.current = ndcNow.current.clone()
   }, [st.k])
@@ -269,8 +285,34 @@ export function ToolLayer({
     return [catchOn(s.self.min.x, s.self.max.x, dx, 'x'), catchOn(s.self.min.z, s.self.max.z, dz, 'z')]
   }
 
-  const slid = (base: Design, id: string, dx: number, dz: number): Design =>
-    updatePiece(base, id, (p) => ({ ...p, pos: [p.pos[0] + dx, p.pos[1], p.pos[2] + dz] as [number, number, number] }))
+  /** A lift, snapped: its bottom or top within 1" of the ground or another piece's top or bottom catches there (to stack it). */
+  const snapLift = (s: Extract<St, { k: 'move' }>, dy: number): number => {
+    let best: number | null = null
+    const targets = [0, ...s.others.flatMap((o) => [o.min.y, o.max.y])]
+    for (const e of [s.self.min.y + dy, s.self.max.y + dy])
+      for (const t of targets) if (Math.abs(t - e) < 1 && (best === null || Math.abs(t - e) < Math.abs(best))) best = t - e
+    return best === null ? snapTo(dy, 0.25) : dy + best
+  }
+
+  const slid = (base: Design, id: string, dx: number, dz: number, dy = 0): Design =>
+    updatePiece(base, id, (p) => ({ ...p, pos: [p.pos[0] + dx, p.pos[1] + dy, p.pos[2] + dz] as [number, number, number] }))
+
+  /** Arrow up or down: move it up and down. Left or right: back to sliding on the floor. */
+  const arrow = (key: string): boolean => {
+    const s = stRef.current
+    if (s.k !== 'move' || !mouse.ray) return false
+    const up = key === 'ArrowUp' || key === 'ArrowDown'
+    if (up === s.up) return true
+    if (up) {
+      pullFrom.current = ndcNow.current.clone()
+      const from = floorAt(mouse.ray)?.add(V(0, s.dy, 0)) ?? s.from
+      setSt({ ...s, up, from, dy0: s.dy })
+    } else {
+      const at = floorAt(mouse.ray)
+      setSt({ ...s, up, from: at ? at.sub(V(s.dx, 0, s.dz)) : s.from })
+    }
+    return true
+  }
 
   // ---- what a finished action does to the design
 
@@ -419,7 +461,7 @@ export function ToolLayer({
       }
       case 'move': {
         if (s.k === 'move') {
-          ctx.current.onDesign(slid(s.base, s.id, s.dx, s.dz), 'final')
+          ctx.current.onDesign(slid(s.base, s.id, s.dx, s.dz, s.dy), 'final')
           setSt({ k: 'idle' })
           return
         }
@@ -432,7 +474,7 @@ export function ToolLayer({
         const self = all.get(id)
         if (!self) return
         all.delete(id)
-        setSt({ k: 'move', id, base: des, from, self, others: [...all.values()], dx: 0, dz: 0 })
+        setSt({ k: 'move', id, base: des, up: false, from, dy0: 0, self, others: [...all.values()], dx: 0, dy: 0, dz: 0 })
         ctx.current.onSelect(id)
         break
       }
@@ -496,12 +538,18 @@ export function ToolLayer({
       // pushing into the top goes all the way through: a notch
       if (d < 0) d = s.r.face === 'top' && !pl.piece.parentId ? -pl.piece.h : 0
       if (d !== s.d) setSt({ ...s, d })
+    } else if (s.k === 'move' && s.up) {
+      const dy = snapLift(s, s.dy0 + along(ray, s.from, V(0, 1, 0)))
+      if (dy !== s.dy) {
+        ctx.current.onDesign(slid(s.base, s.id, s.dx, s.dz, dy), 'live')
+        setSt({ ...s, dy })
+      }
     } else if (s.k === 'move') {
       const at = floorAt(ray)
       if (!at) return
       const [dx, dz] = snapSlide(s, at.x - s.from.x, at.z - s.from.z)
       if (dx !== s.dx || dz !== s.dz) {
-        ctx.current.onDesign(slid(s.base, s.id, dx, dz), 'live')
+        ctx.current.onDesign(slid(s.base, s.id, dx, dz, s.dy), 'live')
         setSt({ ...s, dx, dz })
       }
     } else if (s.k === 'pull') {
@@ -573,6 +621,12 @@ export function ToolLayer({
       setSt({ k: 'idle' })
       return true
     }
+    if (s.k === 'move' && s.up) {
+      // up: that far up from where it started (a minus sign for down)
+      ctx.current.onDesign(slid(s.base, s.id, s.dx, s.dz, nums[0]), 'final')
+      setSt({ k: 'idle' })
+      return true
+    }
     if (s.k === 'move') {
       // one number: that far the way it's going (straight along the bigger move); two: right, toward the front
       let dx = nums[0]
@@ -582,7 +636,7 @@ export function ToolLayer({
         dx = along ? Math.sign(s.dx || 1) * nums[0] : 0
         dz = along ? 0 : Math.sign(s.dz) * nums[0]
       }
-      ctx.current.onDesign(slid(s.base, s.id, dx, dz), 'final')
+      ctx.current.onDesign(slid(s.base, s.id, dx, dz, s.dy), 'final')
       setSt({ k: 'idle' })
       return true
     }
@@ -600,7 +654,7 @@ export function ToolLayer({
     setSt({ k: 'idle' })
     return true
   }
-  useEffect(() => onHooks({ typed, cancel }))
+  useEffect(() => onHooks({ typed, cancel, arrow }))
 
   // ---- pointer events on the canvas
 
@@ -663,9 +717,15 @@ export function ToolLayer({
         ? { hint: 'Pushed through the top: this cuts a notch out. Click to cut it.', label: 'Notch', value: 'through' }
         : { hint: 'Move out to pull a box out of the face (one piece with it), click to set. Or type how far and Enter.', label: 'Out', value: fmt(s.d) }
     if (s.k === 'pull') return { hint: 'Move to push it in or pull it out, click to set. Or type how far and Enter. Esc cancels.', label: s.d < 0 ? 'In' : 'Out', value: fmt(Math.abs(s.d)) }
+    if (s.k === 'move' && s.up)
+      return {
+        hint: `Moving up and down: move the mouse up or down, click to set it. It catches on the floor and on top of other boxes. Type how far up (-6 for down) and Enter. ← or → goes back to sliding.`,
+        label: s.dy < 0 ? 'Down' : 'Up',
+        value: fmt(Math.abs(s.dy)),
+      }
     if (s.k === 'move') {
       const way = [s.dx ? `${inch(s.dx)} ${s.dx > 0 ? 'right' : 'left'}` : '', s.dz ? `${inch(s.dz)} ${s.dz > 0 ? 'to the front' : 'back'}` : ''].filter(Boolean).join(', ')
-      return { hint: `Click to set it down${way ? ` (${way})` : ''}. Sides catch flush on other boxes. Or type how far and Enter. Esc puts it back.`, label: 'Move', value: fmt(Math.hypot(s.dx, s.dz)) }
+      return { hint: `Click to set it down${way ? ` (${way})` : ''}. Sides catch flush on other boxes. ↑ to move it up or down. Or type how far and Enter. Esc puts it back.`, label: 'Move', value: fmt(Math.hypot(s.dx, s.dz)) }
     }
     if (s.k === 'mergeA') return { hint: 'Now click the box it sits against. Esc to pick again.' }
     if (s.k === 'said') return { hint: s.text }

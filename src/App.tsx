@@ -122,7 +122,7 @@ export default function App() {
   const [status, setStatus] = useState<Status | null>(null)
   const [typedBuf, setTypedBuf] = useState('')
   const [fitOpen, setFitOpen] = useState(false)
-  const toolHooks = useRef<ToolHooks>({ typed: null, cancel: null })
+  const toolHooks = useRef<ToolHooks>({ typed: null, cancel: null, arrow: null })
   const onHooks = useCallback((h: ToolHooks) => {
     toolHooks.current = h
   }, [])
@@ -383,6 +383,10 @@ export default function App() {
         }
         if (TYPED.test(e.key) && (typedBuf || e.key !== ' ')) {
           setTypedBuf((b) => b + e.key)
+          stop()
+          return
+        }
+        if (e.key.startsWith('Arrow') && toolHooks.current.arrow?.(e.key)) {
           stop()
           return
         }
@@ -779,8 +783,8 @@ export default function App() {
                 <strong>Rect hole</strong> (H) and <strong>Round hole</strong> (C): draw the opening right on a face.
               </li>
               <li>
-                <strong>Move</strong> (M): click a box, slide it, click to set it down. Its sides catch flush on other boxes. Type a number and Enter
-                for an exact move.
+                <strong>Move</strong> (M): click a box, slide it, click to set it down. Its sides catch flush on other boxes. Press ↑ to move it up or
+                down instead (← or → goes back). Type a number and Enter for an exact move.
               </li>
               <li>
                 <strong>Merge</strong> (G): two boxes drawn side by side? Click one, then the other: one piece for the shop. Push/Pull one first so
