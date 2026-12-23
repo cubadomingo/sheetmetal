@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { catchCenter } from '../boxedit'
+import { catchCenter, catchEdge } from '../boxedit'
 
 describe('catchCenter', () => {
   it('pulls a hole onto the center line when it is close', () => {
@@ -10,5 +10,13 @@ describe('catchCenter', () => {
     // small face: still catches within 1/2"
     expect(catchCenter(0.5, 8)).toBe(0)
     expect(catchCenter(0.75, 8)).toBe(0.75)
+  })
+})
+
+describe('catchEdge', () => {
+  it('lines a 12" box up with the end of a 48" side', () => {
+    expect(catchEdge(17.5, 12, 48)).toBe(18)
+    expect(catchEdge(-17.25, 12, 48)).toBe(-18)
+    expect(catchEdge(10, 12, 48)).toBe(10)
   })
 })

@@ -698,6 +698,20 @@ describe('merging boxes', () => {
     expect(b.max.y - b.min.y).toBeCloseTo(4, 3)
   })
 
+  it('an L placed a little short of the end comes out flush', () => {
+    const run = { ...newBox(12, 4, 48), pos: [0, 2, 0] as [number, number, number] }
+    // 1/2" short of the run's end
+    const leg = { ...newBox(23, 4, 12), pos: [17.5, 2, 17.5] as [number, number, number] }
+    const r = mergeBoxes({ ...exampleDesign(), pieces: [run, leg] }, run.id, leg.id)
+    if ('error' in r) throw new Error(r.error)
+    expect(worldBounds(r.design, leg.id).max.z).toBeCloseTo(24, 3)
+    // hanging 1/2" past the end slides back in
+    const over = { ...leg, pos: [17.5, 2, 18.5] as [number, number, number] }
+    const r2 = mergeBoxes({ ...exampleDesign(), pieces: [run, over] }, run.id, over.id)
+    if ('error' in r2) throw new Error(r2.error)
+    expect(worldBounds(r2.design, leg.id).max.z).toBeCloseTo(24, 3)
+  })
+
   it('a box stuck partly into another sinks in', () => {
     const { d, k } = two([-20, 10, 0])
     const r = mergeBoxes(d, d.pieces[0].id, k.id)

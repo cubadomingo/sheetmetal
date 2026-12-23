@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { bounds, mergedBuilt, openPorts, shopPieces, type Placed, type Target } from '../lib/assembly'
-import { boxMatrix, catchCenter, clampOpening, edgeGaps, faceAt, onCutWall, reshapeBox, snap } from '../lib/boxedit'
+import { boxMatrix, catchCenter, catchEdge, clampOpening, edgeGaps, faceAt, onCutWall, reshapeBox, snap } from '../lib/boxedit'
 import { isValid, outlineOf, wallNormal, walls, wallSize, type Pt2 } from '../lib/outline'
 import { extensionSize, profileText } from '../lib/defaults'
 import { pieceLines } from '../lib/drawing'
@@ -270,7 +270,11 @@ function MovableMount(props: React.ComponentProps<typeof PieceMesh> & { host: Pl
       if (!s || !hole) return
       const uv = uvOf(ray, s.plane)
       if (!uv) return
-      const moved = clampOpening(parent, { ...hole, u: catchCenter(snap(uv[0] + s.du), f!.du), v: catchCenter(snap(uv[1] + s.dv), f!.dv) })
+      // it catches on the center and flush with the face's edges
+      const [pw, ph] = hole.profile.shape === 'rect' ? [hole.profile.w, hole.profile.h] : [hole.profile.d, hole.profile.d]
+      const u = catchCenter(catchEdge(snap(uv[0] + s.du), pw, f!.du, 0.75), f!.du)
+      const v = catchCenter(catchEdge(snap(uv[1] + s.dv), ph, f!.dv, 0.75), f!.dv)
+      const moved = clampOpening(parent, { ...hole, u, v })
       const next = { ...parent, openings: parent.openings.map((o) => (o.id === hole.id ? moved : o)) }
       last.current = next
       onEditBox(parent.id, next, false)

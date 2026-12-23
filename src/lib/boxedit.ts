@@ -102,6 +102,15 @@ export const snap = (x: number, step = 0.25) => Math.round(x / step) * step
 
 /** While dragging a hole, it catches on the face's center line when it gets close (about 3% of the face). */
 export const catchCenter = (x: number, faceSize: number) => (Math.abs(x) <= Math.max(0.5, faceSize * 0.03) ? 0 : x)
+
+/** Within `reach` of lining up with an edge of the face (its side flush with the face's side), it lines up. */
+export function catchEdge(x: number, size: number, faceSize: number, reach = 1): number {
+  const flush = (faceSize - size) / 2
+  if (flush <= 1e-6) return x
+  if (Math.abs(x - flush) <= reach) return flush
+  if (Math.abs(x + flush) <= reach) return -flush
+  return x
+}
 const round4 = (x: number) => Math.round(x * 10000) / 10000
 
 /** Whether a point (box axes) is on one of the walls a custom shape cut at an angle or set in. */
