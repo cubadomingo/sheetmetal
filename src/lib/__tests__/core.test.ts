@@ -389,7 +389,7 @@ describe('shop takeoff', () => {
     expect(rows[0]).toEqual(['Ancho', '84"'])
     expect(rows.find(([k]) => k.startsWith('Abertura 2'))?.[1]).toMatch(/redondo, cuello de 2"; centro a .* del lado izquierdo/)
     expect(rows.find(([k]) => k === 'Calibre')?.[1]).toBe('24 cal. (normal)')
-    expect(rows.some(([, v]) => /3 separadores por dentro/.test(v))).toBe(true)
+    expect(rows.some(([, v]) => /3 separadores en el cuello/.test(v))).toBe(true)
     // English stays the default
     expect(specRows(p)[0]).toEqual(['Width', '84"'])
   })

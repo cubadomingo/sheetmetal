@@ -395,8 +395,8 @@ export function openingText(p: Box, o: Opening, lang: Lang = 'en', side: (f: Fac
         const sp = spacerLayout(p, o)
         const spacers = sp
           ? es
-            ? `; ${sp.n} separador${sp.n > 1 ? 'es' : ''} por dentro: placas planas de ${fmtIn(sp.across)} x ${fmtIn(sp.strap)} paradas de canto entre los lados largos, a ${fmtIn(sp.pitch)} de centro a centro`
-            : `; ${sp.n} spacer${sp.n > 1 ? 's' : ''} inside: flat ${fmtIn(sp.across)} x ${fmtIn(sp.strap)} plates set on edge between the long sides, ${fmtIn(sp.pitch)} on center`
+            ? `; ${sp.n} separador${sp.n > 1 ? 'es' : ''} ${sp.inCollar ? 'en el cuello' : 'por dentro'}: placas planas de ${fmtIn(sp.across)} x ${fmtIn(sp.strap)} paradas de canto entre los lados largos, a ${fmtIn(sp.pitch)} de centro a centro`
+            : `; ${sp.n} spacer${sp.n > 1 ? 's' : ''} ${sp.inCollar ? 'in the collar' : 'inside'}: flat ${fmtIn(sp.across)} x ${fmtIn(sp.strap)} plates set on edge between the long sides, ${fmtIn(sp.pitch)} on center`
           : ''
         return `${what}${where}${spacers}`
 }
@@ -478,8 +478,8 @@ export function spacerNotes(b: Box, o: Opening, lang: Lang = 'en', side: (f: Fac
     sp,
     from,
     plate: es
-      ? `${pcs}: placa plana de ${fmtIn(sp.across)} x ${fmtIn(sp.strap)}, parada de canto, de lado largo a lado largo, ${fmtIn(sp.strap)} hacia adentro desde la boca`
-      : `${pcs}: flat ${fmtIn(sp.across)} x ${fmtIn(sp.strap)} plate, set on edge from long side to long side, ${fmtIn(sp.strap)} in from the mouth`,
+      ? `${pcs}: placa plana de ${fmtIn(sp.across)} x ${fmtIn(sp.strap)}, parada de canto, de lado largo a lado largo, ${fmtIn(sp.strap)} hacia adentro desde la boca${sp.inCollar ? ' del cuello' : ''}`
+      : `${pcs}: flat ${fmtIn(sp.across)} x ${fmtIn(sp.strap)} plate, set on edge from long side to long side, ${fmtIn(sp.strap)} in from the ${sp.inCollar ? "collar's open end" : 'mouth'}`,
     spacing: es
       ? `A ${fmtIn(sp.pitch)} de centro a centro; el primero a ${fmtIn(sp.pitch)} ${fromSide(from, lang)}`
       : `${fmtIn(sp.pitch)} on center; the first one ${fmtIn(sp.pitch)} from ${fromSide(from, lang)}`,

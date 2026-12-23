@@ -619,7 +619,7 @@ function SpacerFields({ b, o, onSet }: { b: Box; o: Opening; onSet: (patch: Part
       </div>
       <p className="hint">
         {sp
-          ? `${sp.n} spacer${sp.n > 1 ? 's' : ''} inside, ${fmt(sp.pitch)}" apart: flat ${fmt(sp.across)}" x ${fmt(sp.strap)}" plates on edge between the long sides, running in with the air.`
+          ? `${sp.n} spacer${sp.n > 1 ? 's' : ''} ${sp.inCollar ? 'in the collar' : 'inside'}, ${fmt(sp.pitch)}" apart: flat ${fmt(sp.across)}" x ${fmt(sp.strap)}" plates on edge between the long sides, running in with the air.`
           : 'Spacers inside a long opening hold the sides steady so the metal doesn\'t bow. Type how many and they space themselves evenly.'}
       </p>
     </div>

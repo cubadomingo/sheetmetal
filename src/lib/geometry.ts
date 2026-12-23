@@ -338,12 +338,14 @@ export function spacerLayout(b: Box, o: Opening) {
   const long = alongU ? w : h
   const across = alongU ? h : w
   const depthIn = Math.abs(f.n.x) * b.w + Math.abs(f.n.y) * b.h + Math.abs(f.n.z) * b.l
-  const strap = Math.min(depthIn - 0.05, Math.max(0.25, o.spacerWidth ?? 1))
+  // a hole with a collar: the spacers sit in the collar, flush with its open end, never past the face
+  const inCollar = !o.full && o.collar > 0
+  const strap = Math.min(inCollar ? o.collar : depthIn - 0.05, Math.max(0.25, o.spacerWidth ?? 1))
   const n = count
   const pitch = long / (n + 1)
   const c0 = alongU ? cu : cv
   const at = Array.from({ length: n }, (_, i) => c0 - long / 2 + pitch * (i + 1))
-  return { n, pitch, long, across, strap, alongU, at, center: [cu, cv] as [number, number] }
+  return { n, pitch, long, across, strap, alongU, at, center: [cu, cv] as [number, number], inCollar }
 }
 
 /** The way a box's brake bends run: what's set, or its longest side. */
@@ -501,7 +503,7 @@ function box(p: Box): Built {
             .clone()
             .addScaledVector(f.u, sp.alongU ? c : sp.center[0])
             .addScaledVector(f.v, sp.alongU ? sp.center[1] : c)
-            .addScaledVector(f.n, -0.02 - sp.strap / 2)
+            .addScaledVector(f.n, sp.inCollar ? o.collar - 0.02 - sp.strap / 2 : -0.02 - sp.strap / 2)
           basis.setPosition(at)
           g.applyMatrix4(basis)
           m.add(g)

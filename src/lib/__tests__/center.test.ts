@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { catchCenter, catchEdge, clampOpening } from '../boxedit'
+import { catchCenter, catchEdge, clampOpening, spacerLayout } from '../boxedit'
 import { defaultGauge, newBox, opening, rect } from '../defaults'
 import { extensionTitle } from '../defaults'
 
@@ -45,5 +45,16 @@ describe('defaultGauge for a box', () => {
   it('goes by the panel span, not the length', () => {
     expect(defaultGauge(newBox(12, 4, 64))).toBe(26)
     expect(defaultGauge(newBox(84, 24, 36))).toBe(24)
+  })
+})
+
+describe('spacers', () => {
+  it('sit in the collar when the hole has one, no deeper than the collar', () => {
+    const b = newBox(60, 10, 10)
+    const o = opening({ face: 'front', profile: { shape: 'rect', w: 60, h: 1 }, u: 0, v: 0, collar: 7, spacers: 4, spacerWidth: 9 })
+    const sp = spacerLayout(b, o)!
+    expect(sp.inCollar).toBe(true)
+    expect(sp.strap).toBe(7)
+    expect(spacerLayout(b, { ...o, collar: 0 })!.inCollar).toBe(false)
   })
 })
