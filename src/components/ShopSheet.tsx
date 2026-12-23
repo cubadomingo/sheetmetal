@@ -54,7 +54,7 @@ function DimSvg({ x1, y1, x2, y2, text, vertical }: { x1: number; y1: number; x2
   )
 }
 
-function ViewSvg({ view, scale, open }: { view: View; scale: number; open: string }) {
+function ViewSvg({ view, scale, open, closed }: { view: View; scale: number; open: string; closed: string }) {
   const holes = view.holes ?? []
   const body = view.body ?? view
   const row = 16
@@ -112,6 +112,32 @@ function ViewSvg({ view, scale, open }: { view: View; scale: number; open: strin
             {open}
           </text>
         )}
+        {/* a box face with nothing on it: say so, quietly */}
+        {view.body && !view.open && !holes.length && (() => {
+          // on a narrow face the word runs up the face; on a tiny one it's left off
+          const fw = (body.maxX - body.minX) * scale
+          const fh = (body.maxY - body.minY) * scale
+          const need = closed.length * 8 + 8
+          const up = fw < need && fh >= need
+          if (fw < need && !up) return null
+          const cx = (tx(body.minX) + tx(body.maxX)) / 2
+          const cy = (ty(body.minY) + ty(body.maxY)) / 2
+          return (
+          <text
+            x={cx}
+            y={cy + 4}
+            transform={up ? `rotate(-90 ${cx} ${cy})` : undefined}
+            textAnchor="middle"
+            fill="#9aa3ad"
+            fontSize={10}
+            fontWeight={600}
+            letterSpacing={1.5}
+            fontFamily="system-ui, sans-serif"
+          >
+            {closed}
+          </text>
+          )
+        })()}
         {holes.map((o, k) => {
           const cx = tx(o.x)
           const cy = ty(o.y)
@@ -741,7 +767,7 @@ function PieceCard({ group, lang }: { group: Placed[]; lang: Lang }) {
       ))}
       <div className="views">
         {views.map((v) => (
-          <ViewSvg key={v.name} view={v} scale={scale} open={W.open} />
+          <ViewSvg key={v.name} view={v} scale={scale} open={W.open} closed={W.closedFace} />
         ))}
       </div>
       <table className="spec">

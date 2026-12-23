@@ -91,10 +91,10 @@ describe('assembly', () => {
     expect(t.kind).toBe('transition')
     for (const p of place(design).values()) expect(p.mismatch).toBeNull()
   })
-  it('draws views with lines; a box gets a view of every face that has openings', () => {
+  it('draws views with lines; a box gets a view of all six faces', () => {
     const d = exampleDesign()
     const views = drawViews(d.pieces[0], place(d).get(d.pieces[0].id)!.built)
-    expect(views.map((v) => v.name)).toEqual(['Front', 'Right side', 'Top', 'Bottom (seen from below)'])
+    expect(views.map((v) => v.name)).toEqual(['Front', 'Right side', 'Top', 'Back (seen from behind)', 'Left side', 'Bottom (seen from below)'])
     for (const v of views) expect(v.segs.length).toBeGreaterThan(3)
     const front = views[0]
     expect(front.body).toEqual({ minX: -42, maxX: 42, minY: -12, maxY: 12 })

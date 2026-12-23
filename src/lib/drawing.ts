@@ -48,9 +48,9 @@ const BOX_VIEWS: { face: Face; name: keyof Words; always: boolean }[] = [
 
 function viewDefs(p: Piece, w: Words): ViewDef[] {
   if (p.kind === 'box')
-    // Each face is drawn as you'd see it standing in front of it; faces with
-    // openings that the first three views don't show get their own view.
-    return BOX_VIEWS.filter((v) => v.always || p.openings.some((o) => o.face === v.face)).map((v) => {
+    // Each face is drawn as you'd see it standing in front of it, all six of
+    // them, so the shop never has to guess what a face it can't see looks like.
+    return BOX_VIEWS.map((v) => {
       const f = faceAxes(v.face, 2, 2, 2)
       return { name: w[v.name], face: v.face, h: f.u, v: f.v, look: f.n }
     })
