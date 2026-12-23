@@ -755,6 +755,28 @@ function OrbitAtCursor({ placed }: { placed: Map<string, Placed> }) {
   return null
 }
 
+/** The floor grid; it hides while you look from under the floor, so it doesn't cover the bottom of a piece. */
+function FloorGrid({ floor }: { floor: number }) {
+  const ref = useRef<THREE.Mesh>(null)
+  useFrame(({ camera }) => {
+    if (ref.current) ref.current.visible = camera.position.y > floor
+  })
+  return (
+    <Grid
+      ref={ref}
+      userData={{ noOrbit: true }}
+      position={[0, floor, 0]}
+      cellSize={6}
+      sectionSize={24}
+      cellColor="#cfd5db"
+      sectionColor="#aab3bc"
+      fadeDistance={900}
+      fadeStrength={1.5}
+      infiniteGrid
+    />
+  )
+}
+
 function Rig({ placed, apiRef }: { placed: Map<string, Placed>; apiRef: React.MutableRefObject<ViewportApi | null> }) {
   const { camera, gl, controls, scene } = useThree()
   const placedRef = useRef(placed)
@@ -905,18 +927,10 @@ export function Viewport(props: Props) {
       <hemisphereLight args={['#ffffff', '#8a939c', 1.6]} />
       <directionalLight position={[60, 120, 80]} intensity={1.6} />
       <directionalLight position={[-80, 40, -60]} intensity={0.6} />
+      {/* a soft light from below so the bottom of a piece reads when you turn under it */}
+      <directionalLight position={[30, -120, 50]} intensity={0.9} />
       {!present && (
-        <Grid
-          userData={{ noOrbit: true }}
-          position={[0, floor, 0]}
-          cellSize={6}
-          sectionSize={24}
-          cellColor="#cfd5db"
-          sectionColor="#aab3bc"
-          fadeDistance={900}
-          fadeStrength={1.5}
-          infiniteGrid
-        />
+        <FloorGrid floor={floor} />
       )}
       {[...placed.values()].map((pl) => {
         const lines = pl.root !== pl.piece.id ? null : groupLines.get(pl.piece.id)
@@ -1026,7 +1040,7 @@ export function Viewport(props: Props) {
       {drawing && !present && (
         <ToolLayer key={tool} tool={tool} design={design} placed={placed} floorY={floorY} onDesign={onDesign} onSelect={(id) => onSelect(id)} onStatus={onStatus} onHooks={onHooks} />
       )}
-      <CameraControls makeDefault smoothTime={0.08} draggingSmoothTime={0.02} dollyToCursor infinityDolly minDistance={4} maxPolarAngle={Math.PI * 0.6} />
+      <CameraControls makeDefault smoothTime={0.08} draggingSmoothTime={0.02} dollyToCursor infinityDolly minDistance={4} />
       <OrbitAtCursor placed={placed} />
       <Rig placed={placed} apiRef={apiRef} />
     </Canvas>
