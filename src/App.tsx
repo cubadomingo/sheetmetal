@@ -26,6 +26,7 @@ import { isValid, outlineOf, simplify } from './lib/outline'
 import { cacheDesign, contentKey, deleteDesign, deleteProject, download, exportFile, importFile, loadCurrent, loadDesigns, loadProjects, loadSettings, safeName, saveDesign, saveProject, saveSettings } from './lib/storage'
 import { cloudEnabled, listDesigns, listProjects, mergeDesigns, pushDesign, pushProject, removeDesign, removeProject, signIn, signOut, takeSignInError, useSession } from './lib/cloud'
 import { ProjectPage, ProjectsPage } from './components/Projects'
+import { decodeDesign, designLink } from './lib/share'
 import type { Box, Design, Face, Piece, Profile, Project, Settings } from './lib/types'
 
 import { Inspector } from './components/Inspector'
@@ -121,10 +122,29 @@ function readRoute(): Route {
   const m = /^projects\/([\w-]+)$/.exec(h)
   return m ? { page: 'project', id: m[1] } : { page: 'editor' }
 }
+/**
+ * A design link (#d=…, from "Copy link for Claude" or the MCP tools) opens that design. It never writes
+ * over a different copy of the same design here: then it opens as its own copy. The address is cleared.
+ */
+function linkDesign(): Design | null {
+  if (!location.hash.startsWith('#d=')) return null
+  const hash = location.hash
+  history.replaceState(null, '', location.pathname + location.search)
+  try {
+    const d = decodeDesign(hash)
+    const mine = loadDesigns()[d.id]
+    return mine && contentKey(mine) !== contentKey(d) ? { ...d, id: uid(), name: `${d.name} (from link)` } : d
+  } catch (e) {
+    setTimeout(() => alert((e as Error).message))
+    return null
+  }
+}
+const FROM_LINK = linkDesign()
+
 const byNewest = <T extends { updatedAt: string }>(l: T[]) => [...l].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 
 export default function App() {
-  const [design, setDesign] = useState<Design>(() => loadCurrent())
+  const [design, setDesign] = useState<Design>(() => FROM_LINK ?? loadCurrent())
   const [past, setPast] = useState<Design[]>([])
   const [future, setFuture] = useState<Design[]>([])
   const [selected, setSelected] = useState<string | null>(null)
@@ -185,7 +205,8 @@ export default function App() {
     } else location.hash = r.page === 'projects' ? '/projects' : `/projects/${r.id}`
   }
   const [cloudState, setCloudState] = useState<'saving' | 'saved' | 'error'>('saved')
-  const lastSaved = useRef(contentKey(design))
+  // a design from a link isn't saved here yet
+  const lastSaved = useRef(FROM_LINK ? '' : contentKey(design))
   const designRef = useRef(design)
   useEffect(() => {
     designRef.current = design
@@ -583,6 +604,31 @@ export default function App() {
     setTimeout(() => api.current?.fit(), 50)
   }
 
+  // a design link pasted into this tab while the app is open (one listener for good: re-adding it on
+  // every render would drop it in the middle of the very event it's for)
+  const switchRef = useRef(switchTo)
+  useEffect(() => {
+    switchRef.current = switchTo
+  })
+  useEffect(() => {
+    const on = () => {
+      const d = linkDesign()
+      if (d) switchRef.current(d)
+    }
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  }, [])
+  const [copied, setCopied] = useState(false)
+  const copyLink = () => {
+    navigator.clipboard.writeText(designLink(location.origin, design)).then(
+      () => {
+        setCopied(true)
+        setTimeout(() => setCopied(false), 2000)
+      },
+      () => prompt('Copy this link:', designLink(location.origin, design)),
+    )
+  }
+
   const openShop = (kind: 'shop' | 'field' = 'shop') => {
     setShooting(true)
     setSelected(null)
@@ -801,6 +847,9 @@ export default function App() {
               <button onClick={() => switchTo(exampleDesign())}>+ New from example</button>
               <button onClick={() => fileRef.current?.click()}>Open file…</button>
               <button onClick={() => exportFile(design)}>Save as file…</button>
+              <button onClick={copyLink} title="A link with this whole design in it. Paste it to Claude (or anyone): it opens the design, and the sheet metal MCP tools can read it, draw it and package it.">
+                {copied ? 'Link copied ✓' : 'Copy link for Claude'}
+              </button>
               <hr />
               {designs.map((d) => (
                 <div key={d.id} className={`dd-row ${d.id === design.id ? 'on' : ''}`}>

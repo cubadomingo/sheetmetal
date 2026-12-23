@@ -35,6 +35,28 @@ corepack pnpm lint
 corepack pnpm build
 ```
 
+## Use it from Claude (MCP)
+
+The app serves an MCP endpoint at `/api/mcp` (Streamable HTTP, no key, nothing stored). Add it as a custom
+connector in Claude (Settings > Connectors) or any MCP client, with your deployment's address:
+`https://<your-deployment>/api/mcp`. Locally, `corepack pnpm dev` serves it at `http://localhost:3004/api/mcp`
+(Claude Code: `claude mcp add --transport http sheetmetal http://localhost:3004/api/mcp`).
+
+A design reaches the tools as a link: in the app, Designs > **Copy link for Claude**. The whole design rides
+in the link (after `#d=`), so nothing is saved on the server. Opening such a link opens the design in the app.
+
+| Tool | What |
+| --- | --- |
+| `read_design` | Cut list, sizes, gauges, field cuts, every note on the shop and field sheets, as text |
+| `view_design` | The drawings as PNG images: one isometric per piece, or every drawing (`all`), or one piece |
+| `export_package` | Links: a zip (both sheets as HTML to print or save as PDF, every drawing as SVG + PNG, cut list CSV, the design file), each sheet on its own, and a link that opens the design in the app |
+| `design_guide` | The design format, with an example |
+| `make_design_link` | Checks a design an AI wrote or changed and returns its link and shop sheet text |
+
+The same routes serve `/api/sheet?kind=shop|field&d=<code>&lang=en|es` and `/api/package?d=<code>&lang=en|es`.
+On Vercel, `scripts/vercel-output.mjs` bundles `server/` into one function (Build Output API); the drawings
+render to PNG with resvg (WebAssembly) and the fonts in `server/fonts` (Noto Sans, OFL; DejaVu Sans, free license).
+
 ## Code
 
 | Path | What |
@@ -56,6 +78,8 @@ corepack pnpm build
 | `src/components/Projects.tsx` | Projects list and project page (`#/projects`, `#/projects/<id>`) |
 | `src/lib/cloud.ts` | Optional online saving (Supabase + Google sign-in), off unless the env vars are set |
 | `src/components/` | 3D viewport, inspector, shop sheet, form fields |
+| `src/lib/share.ts` | A design packed into a link (`#d=…`) and back |
+| `server/` | MCP tools, sheets and drawings rendered without a browser, PNGs, the zip, the `/api` routes |
 
 ## Limits
 
