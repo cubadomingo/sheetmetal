@@ -1034,7 +1034,8 @@ export function Viewport(props: Props) {
         l.size ? (
           <Label key={`s-${l.key}`} text={l.text} position={l.at} bg="#ffffffee" fg="#1f2328" size={0.03} />
         ) : (
-          <Label key={`m-${l.key}`} text={l.text} position={l.at} bg={l.key === selected ? BLUE : '#1f2328'} size={l.text.length > 3 ? 0.026 : 0.035} />
+          // piece numbers stay small and quiet: the shape is what you look at
+          <Label key={`m-${l.key}`} text={l.text} position={l.at} bg="#ffffffb3" fg={l.key === selected ? BLUE : '#6b7480'} size={0.022} cad />
         ),
       )}
       {drawing && !present && (

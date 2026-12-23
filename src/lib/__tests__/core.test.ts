@@ -683,6 +683,21 @@ describe('merging boxes', () => {
     expect(n.x).toBeCloseTo(-1)
   })
 
+  it('two flat boxes the same height make an L', () => {
+    // a long 4" tall run, and a shorter one butted against its side, flush with the end
+    const run = { ...newBox(12, 4, 48), pos: [0, 2, 0] as [number, number, number] }
+    const leg = { ...newBox(23, 4, 12), pos: [17.5, 2, 18] as [number, number, number] }
+    const d: Design = { ...exampleDesign(), pieces: [run, leg] }
+    const r = mergeBoxes(d, run.id, leg.id)
+    if ('error' in r) throw new Error(r.error)
+    expect(shopPieces(place(r.design))).toHaveLength(1)
+    const b = worldBounds(r.design, leg.id)
+    expect(b.min.x).toBeCloseTo(6, 3)
+    expect(b.max.x).toBeCloseTo(29, 3)
+    expect(b.max.z).toBeCloseTo(24, 3)
+    expect(b.max.y - b.min.y).toBeCloseTo(4, 3)
+  })
+
   it('a box stuck partly into another sinks in', () => {
     const { d, k } = two([-20, 10, 0])
     const r = mergeBoxes(d, d.pieces[0].id, k.id)
