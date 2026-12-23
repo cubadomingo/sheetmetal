@@ -1,6 +1,7 @@
 // What the shop builds, as opposed to how it looks installed. Openings marked "cut in the field" come off
 // their box (the shop makes it plain); what sat in them ships loose: a box set in the hole becomes its own
 // piece, and a collar becomes a short loose piece unless the installer brings a stock takeoff.
+import { gaugeOf } from './defaults'
 import type { Lang } from './i18n'
 import type { Box, Design, Opening, Piece, Straight } from './types'
 
@@ -46,12 +47,17 @@ export function forShop(d: Design, lang: Lang = 'en'): { design: Design; cuts: F
           kind: 'straight',
           profile: o.profile,
           length: o.collar,
+          // two pieces: it screws onto the box with a flange, the installer cuts the hole where it ends up
+          flange: o.fieldFlange ?? 1,
+          spacers: o.spacers,
+          spacerWidth: o.spacerWidth,
           parentId: null,
           parentPort: 'out',
           roll: 0,
           orient: 'forward',
           pos: [0, 0, 0],
-          gauge: p.gauge,
+          // the same metal as the box it goes on
+          gauge: gaugeOf(p),
           qty: p.qty,
           name: lang === 'es' ? 'Cuello' : 'Collar',
           notes: '',

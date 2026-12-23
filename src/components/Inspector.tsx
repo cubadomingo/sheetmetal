@@ -488,12 +488,15 @@ function BoxFields({
                     label="The collar"
                     value={collarBy(o)}
                     options={[
-                      ['shop', 'Shop makes it'],
+                      ['shop', 'Shop makes it loose'],
                       ['stock', 'Stock takeoff'],
                       ['flange', 'Our guys bend it'],
                     ]}
                     onChange={(v) => setOpening(o.id, (x) => ({ ...x, fieldCollar: v, stockCollar: undefined }))}
                   />
+                )}
+                {!o.full && o.field && !joined.includes(o.id) && o.collar > 0 && collarBy(o) === 'shop' && (
+                  <Dim label="Flange on the collar" value={o.fieldFlange ?? 1} min={0.25} onChange={(v) => setOpening(o.id, (x) => ({ ...x, fieldFlange: v }))} />
                 )}
                 {!o.full && o.field && (
                   <p className="hint">
@@ -504,7 +507,7 @@ function BoxFields({
                           ? 'The shop builds this box plain. Your guys cut the hole on site and set a stock takeoff.'
                           : collarBy(o) === 'flange'
                             ? `The shop builds this box plain. Your guys cut it open ${fmtIn(o.collar)} smaller all around and bend the metal out into the ${fmtIn(o.collar)} collar.`
-                            : 'The shop builds this box plain and makes the collar loose. Your guys cut the hole on site and set it.'
+                            : `Two pieces: the shop builds this box with no hole and makes the collar on its own, with a ${fmtIn(o.fieldFlange ?? 1)} flange all around to screw it to the box. Your guys cut the hole on site where it ends up.`
                         : 'The shop builds this box plain. Your guys cut the hole on site.'}{' '}
                     The picture still shows it installed.
                   </p>

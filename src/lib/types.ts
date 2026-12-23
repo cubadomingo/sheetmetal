@@ -38,6 +38,8 @@ export interface Opening {
    */
   field?: boolean
   fieldCollar?: 'shop' | 'stock' | 'flange'
+  /** A collar the shop makes loose: the flange around it that screws to the box. Default 1". */
+  fieldFlange?: number
   /** Older saves: true = a stock takeoff. */
   stockCollar?: boolean
 }
@@ -71,6 +73,11 @@ export interface Straight extends Base {
   kind: 'straight'
   profile: Profile
   length: number
+  /** A flange bent out all around the inlet end, to screw it onto a box (a collar made as its own piece). */
+  flange?: number
+  /** Spacers across a rect one, flush with the outlet end (a collar's spacers). */
+  spacers?: number
+  spacerWidth?: number
 }
 
 export interface Transition extends Base {

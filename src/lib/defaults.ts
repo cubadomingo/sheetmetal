@@ -495,6 +495,25 @@ export function specRows(p: Piece, lang: Lang = 'en', opts: { joint?: (o: Openin
   switch (p.kind) {
     case 'straight':
       rows.push([W.size, pt(p.profile)], [es ? 'Largo' : 'Length', fmtIn(p.length)])
+      if (p.flange)
+        rows.push([
+          es ? 'Pestaña' : 'Flange',
+          es
+            ? `${fmtIn(p.flange)} alrededor de un extremo, doblada hacia afuera a 90°, para atornillarla a la caja (va en dos piezas: la caja sale sin el hueco)`
+            : `${fmtIn(p.flange)} all around one end, bent out 90°, to screw it to the box (two pieces: the box ships without the hole)`,
+        ])
+      if ((p.spacers ?? 0) > 0 && p.profile.shape === 'rect') {
+        const n = Math.round(p.spacers!)
+        const long = Math.max(p.profile.w, p.profile.h)
+        const across = Math.min(p.profile.w, p.profile.h)
+        const strap = Math.min(p.length, Math.max(0.25, p.spacerWidth ?? 1))
+        rows.push([
+          es ? 'Separadores' : 'Spacers',
+          es
+            ? `${n}: placas planas de ${fmtIn(across)} x ${fmtIn(strap)} paradas de canto entre los lados largos, al ras del extremo abierto, a ${fmtIn(long / (n + 1))} de centro a centro`
+            : `${n}: flat ${fmtIn(across)} x ${fmtIn(strap)} plates on edge between the long sides, flush with the open end, ${fmtIn(long / (n + 1))} on center`,
+        ])
+      }
       break
     case 'transition':
       rows.push([es ? 'Entrada' : 'Inlet', pt(p.from)], [es ? 'Salida' : 'Outlet', pt(p.to)], [es ? 'Largo (cara a cara)' : 'Length (face to face)', fmtIn(p.length)])

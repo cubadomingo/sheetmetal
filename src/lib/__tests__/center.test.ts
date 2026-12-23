@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { catchCenter, catchEdge, clampOpening, spacerLayout } from '../boxedit'
 import { defaultGauge, newBox, opening, rect } from '../defaults'
 import { extensionTitle } from '../defaults'
+import { forShop } from '../fabricate'
+import type { Box, Design, Straight } from '../types'
 
 describe('catchCenter', () => {
   it('pulls a hole onto the center line when it is close', () => {
@@ -56,5 +58,17 @@ describe('spacers', () => {
     expect(sp.inCollar).toBe(true)
     expect(sp.strap).toBe(7)
     expect(spacerLayout(b, { ...o, collar: 0 })!.inCollar).toBe(false)
+  })
+})
+
+describe('a collar the shop makes loose', () => {
+  it('gets a flange to screw it on, and keeps its spacers', () => {
+    const b = newBox(60, 10, 10)
+    b.openings.push(opening({ face: 'front', profile: { shape: 'rect', w: 60, h: 1 }, u: 0, v: 0, collar: 7, spacers: 4, spacerWidth: 7, field: true, fieldCollar: 'shop' }))
+    const { design, cuts } = forShop({ id: 'd', name: 'd', job: '', pieces: [b] } as unknown as Design)
+    const c = design.pieces.find((p) => p.id === cuts[0].collar) as Straight
+    expect(c.flange).toBe(1)
+    expect(c.spacers).toBe(4)
+    expect((design.pieces[0] as Box).openings).toHaveLength(b.openings.length - 1)
   })
 })

@@ -839,7 +839,7 @@ function FieldCard({ c, placed, markOf, lang }: { c: FieldCut; placed: Map<strin
   const then = c.loose.length
     ? `${W.thenSet} ${W.pieceWord.toLowerCase()} ${c.loose.map(markOf).join(', ')}`
     : c.collar
-      ? `${W.thenSet} ${W.collarWord} (${W.pieceWord.toLowerCase()} ${markOf(c.collar)})`
+      ? `${W.thenSet} ${W.collarWord} (${W.pieceWord.toLowerCase()} ${markOf(c.collar)}) ${lang === 'es' ? 'y atornillar su pestaña a la caja' : 'and screw its flange to the box'}`
       : c.by === 'stock'
         ? `${W.thenSet} ${W.stockTakeoff} ${profileText(o.profile, lang)}`
         : c.by === 'flange'
@@ -874,7 +874,11 @@ export function ShopSheet({ kind, design, placed, settings, snapshot, onSettings
   for (const c of cuts) onSite.set(c.box.id, [...(onSite.get(c.box.id) ?? []), `${profileText(c.opening.profile, lang)} ${faceName(c.opening.face, lang).toLowerCase()}`])
   for (const [id, list] of onSite) fieldNotes.set(id, `${W.dontCut}: ${list.join(', ')}`)
   for (const c of cuts) {
-    for (const id of [...c.loose, ...(c.collar ? [c.collar] : [])]) fieldNotes.set(id, `${W.shipsLoose} ${W.forPiece} ${markOf(c.box.id)}`)
+    for (const id of c.loose) fieldNotes.set(id, `${W.shipsLoose} ${W.forPiece} ${markOf(c.box.id)}`)
+    if (c.collar) {
+      const fl = fmtIn(c.opening.fieldFlange ?? 1)
+      fieldNotes.set(c.collar, lang === 'es' ? `Va suelto para la pieza ${markOf(c.box.id)}, con pestaña de ${fl} alrededor para atornillarlo` : `Ships loose for piece ${markOf(c.box.id)}, with a ${fl} flange all around to screw it on`)
+    }
   }
   // the field sheet: each piece with cuts, drawn whole as installed, its cuts under it
   const fieldGroups = useMemo(() => {

@@ -154,6 +154,38 @@ function straight(p: Straight): Built {
   const o = outline(p.profile)
   const I = new THREE.Matrix4()
   m.strip(at(I, o, 0), at(I, o, p.length))
+  const pr = p.profile
+  if (p.flange && p.flange > 0) {
+    // the flange it screws on with: a flat ring around the inlet end
+    if (pr.shape === 'round') m.add(new THREE.RingGeometry(pr.d / 2, pr.d / 2 + p.flange, 48))
+    else {
+      const ring = new THREE.Shape()
+      const f = p.flange
+      ring.moveTo(-pr.w / 2 - f, -pr.h / 2 - f).lineTo(pr.w / 2 + f, -pr.h / 2 - f).lineTo(pr.w / 2 + f, pr.h / 2 + f).lineTo(-pr.w / 2 - f, pr.h / 2 + f).closePath()
+      const hole = new THREE.Path()
+      hole.moveTo(-pr.w / 2, -pr.h / 2).lineTo(-pr.w / 2, pr.h / 2).lineTo(pr.w / 2, pr.h / 2).lineTo(pr.w / 2, -pr.h / 2).closePath()
+      ring.holes.push(hole)
+      m.add(new THREE.ShapeGeometry(ring))
+    }
+  }
+  const n = Math.round(p.spacers ?? 0)
+  if (n > 0 && pr.shape === 'rect') {
+    // spacers across the short way, flush with the open end
+    const alongX = pr.w >= pr.h
+    const long = alongX ? pr.w : pr.h
+    const across = alongX ? pr.h : pr.w
+    const strap = Math.min(p.length, Math.max(0.25, p.spacerWidth ?? 1))
+    for (let i = 1; i <= n; i++) {
+      const c = -long / 2 + (long / (n + 1)) * i
+      const g = new THREE.PlaneGeometry(Math.max(0.05, across - 0.08), strap)
+      // plate in the (across, z) plane
+      const ax = alongX ? V(0, 1, 0) : V(1, 0, 0)
+      const basis = new THREE.Matrix4().makeBasis(ax, V(0, 0, 1), ax.clone().cross(V(0, 0, 1)))
+      basis.setPosition(alongX ? V(c, 0, p.length - strap / 2) : V(0, c, p.length - strap / 2))
+      g.applyMatrix4(basis)
+      m.add(g)
+    }
+  }
   return {
     geometry: m.geometry(),
     ports: [inlet(p.profile), { key: 'out', dir: 'out', matrix: frame(V(0, 0, p.length), V(0, 0, 1), V(0, 1, 0)), profile: p.profile }],
