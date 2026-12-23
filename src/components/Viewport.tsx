@@ -779,7 +779,11 @@ function Rig({ placed, apiRef }: { placed: Map<string, Placed>; apiRef: React.Mu
       camera.updateProjectionMatrix()
       const ctl = controls as unknown as CameraControlsImpl | null
       const at = c.clone().addScaledVector(dirNow, dist * 0.95 * room)
-      if (ctl) ctl.setLookAt(at.x, at.y, at.z, c.x, c.y, c.z, false)
+      if (ctl) {
+        // apply now: the shop sheet takes its picture right after a fit
+        ctl.setLookAt(at.x, at.y, at.z, c.x, c.y, c.z, false)
+        ctl.update(0)
+      }
       else camera.lookAt(c)
     }
     apiRef.current = {
