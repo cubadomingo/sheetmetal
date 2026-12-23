@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { thumbnail } from '../lib/thumbnail'
 import { sizeText, title } from '../lib/defaults'
 import type { Design, Project } from '../lib/types'
 
@@ -9,11 +10,22 @@ const when = (iso: string) => {
 
 const roots = (d: Design) => d.pieces.filter((p) => !p.parentId)
 
+/** The design's picture, drawn after the page shows so a long list doesn't hold it up. */
+function Preview({ d }: { d: Design }) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    const t = setTimeout(() => setUrl(thumbnail(d)), 0)
+    return () => clearTimeout(t)
+  }, [d])
+  return <div className="pcard-pic">{url ? <img src={url} alt="" /> : d.pieces.length ? null : <span>Nothing drawn yet</span>}</div>
+}
+
 function DesignCard({ d, onOpen, children }: { d: Design; onOpen: () => void; children?: React.ReactNode }) {
   const top = roots(d)
   return (
     <div className="pcard">
       <button className="pcard-main" onClick={onOpen}>
+        <Preview d={d} />
         <strong>{d.name || 'Untitled design'}</strong>
         <small>
           {d.pieces.length} {d.pieces.length === 1 ? 'piece' : 'pieces'} · saved {when(d.updatedAt)}
@@ -69,6 +81,10 @@ export function ProjectsPage(props: {
         <div className="pgrid">
           {shown.map((p) => (
             <button key={p.id} className="pcard pcard-main project" onClick={() => onOpenProject(p.id)}>
+              {(() => {
+                const latest = designs.find((d) => d.projectId === p.id && d.pieces.length)
+                return latest ? <Preview d={latest} /> : <div className="pcard-pic"><span>No designs yet</span></div>
+              })()}
               <strong>{p.name || 'Untitled project'}</strong>
               {p.address && <span className="addr">{p.address}</span>}
               <small>

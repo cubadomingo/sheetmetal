@@ -1110,3 +1110,20 @@ button.pcard.pcard-main {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.pcard-pic {
+  aspect-ratio: 8 / 5;
+  margin: -14px -16px 8px;
+  background: #eef1f4;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pcard-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
