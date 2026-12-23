@@ -737,7 +737,7 @@ function FlangeSvg({ p, lang }: { p: Straight; lang: Lang }) {
         <strong>{es ? `Pestaña (flange): ${fmtIn(f)} alrededor` : `Flange: ${fmtIn(f)} all around`}</strong>
         <span>
           {es
-            ? `Doblada hacia afuera a 90° en un extremo del cuello de ${profileText(pr, lang)}. Se atornilla a la caja en obra.`
+            ? `Doblada a 90° hacia afuera en una punta del cuello de ${profileText(pr, lang)}. Se atornilla a la caja en la obra.`
             : `Bent out 90° at one end of the ${profileText(pr, lang)} collar. It screws to the box on site.`}
         </span>
         <small>{es ? 'Mirando el extremo con la pestaña' : 'Looking at the flanged end'}</small>
@@ -843,11 +843,14 @@ function PieceCard({ group, lang }: { group: Placed[]; lang: Lang }) {
       {spacerOpenings(group, lang).map((s) => (
         <SpacerSvg key={s.key} box={s.box} o={s.o} side={s.side} label={s.label} lang={lang} />
       ))}
-      <div className="views">
-        {views.map((v) => (
-          <ViewSvg key={v.name} view={v} scale={scale} open={W.open} closed={W.closedFace} />
-        ))}
-      </div>
+      {/* a loose collar with its flange and spacer drawings: the plain views add nothing */}
+      {!(pl.piece.kind === 'straight' && (pl.piece.flange || pl.piece.spacers)) && (
+        <div className="views">
+          {views.map((v) => (
+            <ViewSvg key={v.name} view={v} scale={scale} open={W.open} closed={W.closedFace} />
+          ))}
+        </div>
+      )}
       <table className="spec">
         <tbody>
           {pieceRows(group, lang).map(([k, v]) => (
@@ -955,7 +958,7 @@ export function ShopSheet({ kind, design, placed, settings, snapshot, onSettings
     for (const id of c.loose) fieldNotes.set(id, `${W.shipsLoose} ${W.forPiece} ${markOf(c.box.id)}`)
     if (c.collar) {
       const fl = fmtIn(c.opening.fieldFlange ?? 1)
-      fieldNotes.set(c.collar, lang === 'es' ? `Va suelto para la pieza ${markOf(c.box.id)}, con pestaña de ${fl} alrededor para atornillarlo` : `Ships loose for piece ${markOf(c.box.id)}, with a ${fl} flange all around to screw it on`)
+      fieldNotes.set(c.collar, lang === 'es' ? `Va suelto para la pieza ${markOf(c.box.id)}. Lleva pestaña de ${fl} para atornillarlo` : `Ships loose for piece ${markOf(c.box.id)}, with a ${fl} flange all around to screw it on`)
     }
   }
   // the field sheet: each piece with cuts, drawn whole as installed, its cuts under it

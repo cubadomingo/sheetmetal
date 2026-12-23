@@ -396,8 +396,8 @@ export function openingText(p: Box, o: Opening, lang: Lang = 'en', side: (f: Fac
         const sp = spacerLayout(p, o)
         const spacers = sp
           ? es
-            ? `; ${sp.n} separador${sp.n > 1 ? 'es' : ''} ${sp.inCollar ? 'en el cuello' : 'por dentro'}: placas planas de ${fmtIn(sp.across)} x ${fmtIn(sp.strap)} paradas de canto entre los lados largos, a ${fmtIn(sp.pitch)} de centro a centro`
-            : `; ${sp.n} spacer${sp.n > 1 ? 's' : ''} ${sp.inCollar ? 'in the collar' : 'inside'}: flat ${fmtIn(sp.across)} x ${fmtIn(sp.strap)} plates set on edge between the long sides, ${fmtIn(sp.pitch)} on center`
+            ? `; ${sp.n} separador${sp.n > 1 ? 'es' : ''} ${sp.inCollar ? 'en el cuello' : 'por dentro'}: de ${fmtIn(sp.across)} x ${fmtIn(sp.strap)}, de canto, de lado a lado, cada ${fmtIn(sp.pitch)}`
+            : `; ${sp.n} spacer${sp.n > 1 ? 's' : ''} ${sp.inCollar ? 'in the collar' : 'inside'}: ${fmtIn(sp.across)} x ${fmtIn(sp.strap)}, on edge, side to side, every ${fmtIn(sp.pitch)}`
           : ''
         return `${what}${where}${spacers}`
 }
@@ -481,11 +481,11 @@ export function spacerNotes(b: Box, o: Opening, lang: Lang = 'en', side: (f: Fac
     sp,
     from,
     plate: es
-      ? `${pcs}: placa plana de ${fmtIn(sp.across)} x ${fmtIn(sp.strap)}, parada de canto, de lado largo a lado largo, ${full ? 'todo el largo del cuello' : `${fmtIn(sp.strap)} hacia adentro desde la boca${sp.inCollar ? ' del cuello' : ''}`}`
-      : `${pcs}: flat ${fmtIn(sp.across)} x ${fmtIn(sp.strap)} plate, set on edge from long side to long side, ${full ? 'the full length of the collar' : `${fmtIn(sp.strap)} in from the ${sp.inCollar ? "collar's open end" : 'mouth'}`}`,
+      ? `${pcs} de ${fmtIn(sp.across)} x ${fmtIn(sp.strap)}, de canto, de lado a lado, ${full ? 'todo el largo del cuello' : `${fmtIn(sp.strap)} adentro de la boca${sp.inCollar ? ' del cuello' : ''}`}`
+      : `${pcs}, ${fmtIn(sp.across)} x ${fmtIn(sp.strap)}, on edge, side to side, ${full ? 'the full length of the collar' : `${fmtIn(sp.strap)} in from the ${sp.inCollar ? "collar's open end" : 'mouth'}`}`,
     spacing: es
-      ? `A ${fmtIn(sp.pitch)} de centro a centro; el primero a ${fmtIn(sp.pitch)} ${fromSide(from, lang)}`
-      : `${fmtIn(sp.pitch)} on center; the first one ${fmtIn(sp.pitch)} from ${fromSide(from, lang)}`,
+      ? `Cada ${fmtIn(sp.pitch)}; el primero a ${fmtIn(sp.pitch)} ${fromSide(from, lang)}`
+      : `Every ${fmtIn(sp.pitch)}; the first one ${fmtIn(sp.pitch)} from ${fromSide(from, lang)}`,
   }
 }
 
@@ -502,8 +502,8 @@ export function specRows(p: Piece, lang: Lang = 'en', opts: { joint?: (o: Openin
         rows.push([
           es ? 'Pestaña' : 'Flange',
           es
-            ? `${fmtIn(p.flange)} alrededor de un extremo, doblada hacia afuera a 90°, para atornillarla a la caja (va en dos piezas: la caja sale sin el hueco)`
-            : `${fmtIn(p.flange)} all around one end, bent out 90°, to screw it to the box (two pieces: the box ships without the hole)`,
+            ? `${fmtIn(p.flange)} alrededor de una punta, doblada a 90° hacia afuera, para atornillar a la caja (la caja va sin hueco)`
+            : `${fmtIn(p.flange)} all around one end, bent out 90°, screws to the box (the box comes without the hole)`,
         ])
       if ((p.spacers ?? 0) > 0 && p.profile.shape === 'rect') {
         const n = Math.round(p.spacers!)
@@ -513,8 +513,8 @@ export function specRows(p: Piece, lang: Lang = 'en', opts: { joint?: (o: Openin
         rows.push([
           es ? 'Separadores' : 'Spacers',
           es
-            ? `${n}: placas planas de ${fmtIn(across)} x ${fmtIn(strap)} paradas de canto entre los lados largos, al ras del extremo abierto, a ${fmtIn(long / (n + 1))} de centro a centro`
-            : `${n}: flat ${fmtIn(across)} x ${fmtIn(strap)} plates on edge between the long sides, flush with the open end, ${fmtIn(long / (n + 1))} on center`,
+            ? `${n} de ${fmtIn(across)} x ${fmtIn(strap)}, de canto, de lado a lado, al ras de la punta abierta, cada ${fmtIn(long / (n + 1))}`
+            : `${n}, ${fmtIn(across)} x ${fmtIn(strap)}, on edge, side to side, flush with the open end, every ${fmtIn(long / (n + 1))}`,
         ])
       }
       break

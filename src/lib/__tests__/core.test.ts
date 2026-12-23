@@ -484,9 +484,9 @@ describe('spacer drawing notes', () => {
     const n = spacerNotes(b, b.openings[0])!
     expect(n.from).toBe('left')
     expect(n.sp.pitch).toBe(16)
-    expect(n.spacing).toBe('16" on center; the first one 16" from the left side')
-    expect(n.plate).toBe('4 pcs: flat 1" x 1" plate, set on edge from long side to long side, 1" in from the mouth')
-    expect(spacerNotes(b, b.openings[0], 'es')!.spacing).toBe('A 16" de centro a centro; el primero a 16" del lado izquierdo')
+    expect(n.spacing).toBe('Every 16"; the first one 16" from the left side')
+    expect(n.plate).toBe('4 pcs, 1" x 1", on edge, side to side, 1" in from the mouth')
+    expect(spacerNotes(b, b.openings[0], 'es')!.spacing).toBe('Cada 16"; el primero a 16" del lado izquierdo')
   })
 })
 
