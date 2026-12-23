@@ -683,42 +683,6 @@ function FaceHighlight({ pl, face }: { pl: Placed; face: Face }) {
   )
 }
 
-/**
- * Where a box sits on the box below it: the gaps from that face's edges to the
- * box's edges (out in the open, where they can be read), and the joint outlined:
- * green when air flows through, grey when it's closed off.
- */
-function MountDims({ host, holeId }: { host: Placed; holeId: string }) {
-  const b = host.piece as Box
-  const o = b.openings.find((x) => x.id === holeId)
-  if (!o || o.full || o.profile.shape !== 'rect') return null
-  const M = boxMatrix(host)
-  const f = faceAxes(o.face, b.w, b.h, b.l)
-  const lift = f.n.clone().multiplyScalar(0.25)
-  const at = (u: number, v: number) => f.center.clone().addScaledVector(f.u, u).addScaledVector(f.v, v).add(lift).applyMatrix4(M)
-  const { w, h } = o.profile
-  const [l, r, bt, tp] = [o.u - w / 2, o.u + w / 2, o.v - h / 2, o.v + h / 2]
-  const color = o.blank ? '#646d76' : '#1f8f4e'
-  const outline = [at(l, bt), at(r, bt), at(r, bt), at(r, tp), at(r, tp), at(l, tp), at(l, tp), at(l, bt)]
-  const gaps: { a: THREE.Vector3; b: THREE.Vector3; len: number }[] = [
-    { a: at(-f.du / 2, o.v), b: at(l, o.v), len: l + f.du / 2 },
-    { a: at(r, o.v), b: at(f.du / 2, o.v), len: f.du / 2 - r },
-    { a: at(o.u, -f.dv / 2), b: at(o.u, bt), len: bt + f.dv / 2 },
-    { a: at(o.u, tp), b: at(o.u, f.dv / 2), len: f.dv / 2 - tp },
-  ].filter((g) => g.len > 0.01)
-  return (
-    <>
-      <Lines pts={outline} color={color} onTop />
-      <Lines pts={gaps.flatMap((g) => [g.a, g.b])} color={BLUE} onTop />
-      {/* in the middle of the joint, clear of the sizes running along its edges */}
-      <Label text={o.blank ? 'closed: no air' : 'air flows through'} position={at(o.u, o.v)} bg={color} size={0.022} />
-      {gaps.map((g, i) => (
-        <Label key={i} text={fmtIn(g.len)} position={g.a.clone().add(g.b).multiplyScalar(0.5)} bg="#ffffffee" fg={BLUE} size={0.026} />
-      ))}
-    </>
-  )
-}
-
 /** Shows where a new opening will go while you hover over the box. */
 function Ghost({ pl, face, u, v, placing }: { pl: Placed; face: Face; u: number; v: number; placing: Profile | 'full' }) {
   const b = pl.piece as Box
@@ -899,6 +863,9 @@ export function Viewport(props: Props) {
   useEffect(() => () => groupLines.forEach((g) => g.dispose()), [groupLines])
   const selBox = sel && sel.piece.kind === 'box' ? sel : undefined
   const lastClick = useRef({ id: '', at: 0 })
+  /** While any box of a piece with boxes merged into it is selected, the whole piece lights up as one: its main box id. */
+  const selRootId = selected ? placed.get(selected)?.root : undefined
+  const selPiece = selRootId && [...placed.values()].some((k) => k.piece.id !== selRootId && k.root === selRootId && k.piece.kind === 'box' && isMountedBox(k.piece)) ? selRootId : undefined
   const hasMerged = (id: string) => [...placed.values()].some((k) => k.piece.id !== id && k.root === id && k.piece.kind === 'box' && isMountedBox(k.piece))
   /** Selects a box, and on it the opening you hit, otherwise the face you clicked (inside or out). */
   const pickOn = (pl: Placed, point: THREE.Vector3) => {
@@ -940,8 +907,10 @@ export function Viewport(props: Props) {
   const editing = !present && !drawing && selBox
   // the clean picture (client view) shows sizes; the sheet's render doesn't: its sizes are in the drawings
   // a selected piece brings the boxes merged into it: their sizes (a leg's overall length) show with it
-  const mergedIn = selBox && !selBox.piece.parentId ? [...placed.values()].filter((k) => k.piece.kind === 'box' && k.piece.id !== selBox.piece.id && k.root === selBox.piece.id && isMountedBox(k.piece)) : []
-  const dimBoxes = present ? (showSizes ? [...placed.values()].filter((p) => p.piece.kind === 'box') : []) : selBox ? [selBox, ...mergedIn] : []
+  const pieceBox = selPiece ? placed.get(selPiece) : selBox
+  const mergedIn = pieceBox && !pieceBox.piece.parentId ? [...placed.values()].filter((k) => k.piece.kind === 'box' && k.piece.id !== pieceBox.piece.id && k.root === pieceBox.piece.id && isMountedBox(k.piece)) : []
+  // a hole picked: just where it sits; otherwise the whole piece's sizes
+  const dimBoxes = present ? (showSizes ? [...placed.values()].filter((p) => p.piece.kind === 'box') : []) : pieceBox && !selOpening ? [pieceBox, ...mergedIn] : []
 
   return (
     <Canvas
@@ -971,8 +940,8 @@ export function Viewport(props: Props) {
             key={pl.piece.id}
             pl={pl}
             lines={lines}
-            selected={!present && isSel}
-            tinted={!present && merged && !isSel && pl.root === selected}
+            selected={!present && (selPiece ? pl.piece.id === selPiece : isSel)}
+            tinted={!present && !!selPiece && pl.root === selPiece && pl.piece.id !== selPiece}
             xray={xray}
             onHover={
               placingHere
@@ -1025,9 +994,6 @@ export function Viewport(props: Props) {
             />
           ))}
           {selOpening && <OpeningDims pl={selBox} openingId={selOpening} />}
-          {selBox.piece.parentId && placed.get(selBox.piece.parentId)?.piece.kind === 'box' && (
-            <MountDims host={placed.get(selBox.piece.parentId)!} holeId={selBox.piece.parentPort} />
-          )}
           {selFace && !(selBox.piece as Box).openings.some((o) => o.face === selFace && o.full) && <FaceHighlight pl={selBox} face={selFace} />}
         </>
       )}
