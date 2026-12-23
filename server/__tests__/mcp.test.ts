@@ -93,3 +93,19 @@ describe('package and sheet routes', () => {
     expect(html).toMatch(/Slot box/)
   })
 })
+
+describe('the MCP key', () => {
+  const list = (url: string) =>
+    handle(new Request(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) }))
+
+  it('no key: the link tools only', async () => {
+    const r = await list(`${ORIGIN}/api/mcp`)
+    const names = (await r.json()).result.tools.map((t: { name: string }) => t.name)
+    expect(names).not.toContain('list_designs')
+  })
+
+  it('a wrong key is refused', async () => {
+    const r = await list(`${ORIGIN}/api/mcp?key=wrong`)
+    expect(r.status).toBe(401)
+  })
+})

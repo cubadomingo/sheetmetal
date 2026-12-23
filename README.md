@@ -53,6 +53,12 @@ in the link (after `#d=`), so nothing is saved on the server. Opening such a lin
 | `design_guide` | The design format, with an example |
 | `make_design_link` | Checks a design an AI wrote or changed and returns its link and shop sheet text |
 
+**Saved designs.** If the deployment saves designs online (`cloud.ts`), the MCP can read and save them too:
+set `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (server-only) and `SHEETMETAL_MCP_KEY` (any long random string)
+on the server, and give the connector the address with the key: `https://<your-deployment>/api/mcp?key=<key>`
+(or send `Authorization: Bearer <key>`). That adds `list_designs`, `list_projects` and `save_design`, and every
+tool takes `design_id`. Without the key the connector only works from links; a wrong key is refused.
+
 The same routes serve `/api/sheet?kind=shop|field&d=<code>&lang=en|es` and `/api/package?d=<code>&lang=en|es`.
 On Vercel, `scripts/vercel-output.mjs` bundles `server/` into one function (Build Output API); the drawings
 render to PNG with resvg (WebAssembly) and the fonts in `server/fonts` (Noto Sans, OFL; DejaVu Sans, free license).

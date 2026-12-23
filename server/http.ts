@@ -4,11 +4,28 @@
 //   /api/package   ?d=<code>&lang=en|es                    the zip
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { decodeDesign, designLink } from '../src/lib/share'
+import { dbEnabled } from './db'
 import { createMcpServer } from './mcp'
 import { designPackage } from './package'
 import { sheetHtml } from './render'
 
 const MAX_BYTES = 512 * 1024
+
+/**
+ * The MCP key (SHEETMETAL_MCP_KEY) turns on the saved-design tools. Clients send it as
+ * `Authorization: Bearer <key>` or in the URL as `?key=<key>` (claude.ai connectors only take a URL).
+ * No key: the link-only tools. A wrong key: refused.
+ */
+function keyCheck(req: Request): 'none' | 'ok' | 'bad' {
+  const bearer = req.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1]
+  const supplied = bearer ?? new URL(req.url).searchParams.get('key')
+  if (!supplied) return 'none'
+  const key = process.env.SHEETMETAL_MCP_KEY
+  if (!key || supplied.length !== key.length) return 'bad'
+  let diff = 0
+  for (let i = 0; i < key.length; i++) diff |= supplied.charCodeAt(i) ^ key.charCodeAt(i)
+  return diff === 0 ? 'ok' : 'bad'
+}
 
 /** Public origin for links the tools return, honoring a reverse proxy's forwarded host. */
 function publicOrigin(req: Request): string {
@@ -33,7 +50,9 @@ export async function handle(req: Request): Promise<Response> {
     if (route === 'mcp') {
       if (Number(req.headers.get('content-length') ?? 0) > MAX_BYTES) return Response.json({ error: 'Body is too large.' }, { status: 413 })
       const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
-      const server = createMcpServer({ origin: publicOrigin(req) })
+      const key = keyCheck(req)
+      if (key === 'bad') return Response.json({ error: 'Invalid MCP key.' }, { status: 401 })
+      const server = createMcpServer({ origin: publicOrigin(req), saved: key === 'ok' && dbEnabled() })
       await server.connect(transport)
       return transport.handleRequest(req)
     }

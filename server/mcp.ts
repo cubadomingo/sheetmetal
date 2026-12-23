@@ -7,6 +7,7 @@ import { place } from '../src/lib/assembly'
 import { exampleDesign } from '../src/lib/defaults'
 import { checkDesign, decodeDesign, designLink, encodeDesign } from '../src/lib/share'
 import type { Design } from '../src/lib/types'
+import { getDesign as savedDesign, listDesigns, listProjects, saveDesign } from './db'
 import { cutList } from './package'
 import { svgToPng } from './png'
 import { drawings, sheetText, type SheetKind } from './render'
@@ -20,6 +21,7 @@ To make or change a design: call design_guide for the format, write the JSON, th
 Sizes are inches, inside (air side). Sheets can be English (en) or Spanish (es).`
 
 const designArgs = {
+  design_id: z.string().max(64).optional().describe('A saved design\'s id (from list_designs), when this connector has saved designs'),
   design_link: z.string().max(60000).optional().describe('A Sheet Metal Designer link (with #d=…) or just its code'),
   design: z.record(z.string(), z.unknown()).optional().describe('The design JSON (see design_guide); instead of design_link'),
 }
@@ -29,7 +31,11 @@ const json = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON
 const fail = (message: string) => ({ content: [{ type: 'text' as const, text: message }], isError: true })
 
 /** The design from a tool's arguments, checked; throws a plain-words error. */
-function getDesign(a: { design_link?: string; design?: Record<string, unknown> }): Design {
+async function getDesign(a: { design_id?: string; design_link?: string; design?: Record<string, unknown> }, saved: boolean): Promise<Design> {
+  if (a.design_id) {
+    if (!saved) throw new Error('This connector has no saved designs: give design_link (from the app: Designs > Copy link for Claude).')
+    return savedDesign(a.design_id)
+  }
   if (a.design_link) return decodeDesign(a.design_link)
   if (a.design) return checkDesign(a.design)
   throw new Error('Give design_link (from the app: Designs > Copy link for Claude) or design (the JSON).')
@@ -86,8 +92,12 @@ After writing a design, call make_design_link: it checks it, reads back where ev
 Example (an 84 x 24 x 36 supply plenum with four openings):
 `
 
-export function createMcpServer({ origin }: { origin: string }) {
-  const server = new McpServer({ name: 'sheet-metal-designer', version: '1.0.0' }, { instructions: INSTRUCTIONS })
+const SAVED = `
+This connector also has the team's saved designs (what the app saves online): list_designs and list_projects find them, design_id opens one in every tool, save_design writes one back (it shows up in the app). Before saving over a design, read it first and tell the user what changes.`
+
+/** saved: the request carried the MCP key and the database is set up, so the saved-design tools are on. */
+export function createMcpServer({ origin, saved = false }: { origin: string; saved?: boolean }) {
+  const server = new McpServer({ name: 'sheet-metal-designer', version: '1.0.0' }, { instructions: INSTRUCTIONS + (saved ? SAVED : '') })
 
   server.registerTool(
     'design_guide',
@@ -105,7 +115,7 @@ export function createMcpServer({ origin }: { origin: string }) {
     },
     async (a) => {
       try {
-        const d = drawable(getDesign(a))
+        const d = drawable(await getDesign(a, saved))
         const l = a.lang ?? 'en'
         return json({
           name: d.name,
@@ -137,7 +147,7 @@ export function createMcpServer({ origin }: { origin: string }) {
     },
     async (a) => {
       try {
-        const d = drawable(getDesign(a))
+        const d = drawable(await getDesign(a, saved))
         const kind: SheetKind = a.sheet ?? 'shop'
         let list = drawings(d, kind, { lang: a.lang ?? 'en' }).filter((x) => x.mark > 0 && (!a.piece || x.mark === a.piece))
         if (!a.all) list = list.filter((x, i, all) => all.findIndex((y) => y.mark === x.mark) === i)
@@ -167,7 +177,7 @@ export function createMcpServer({ origin }: { origin: string }) {
     },
     async (a) => {
       try {
-        const d = drawable(getDesign(a))
+        const d = drawable(await getDesign(a, saved))
         return json({ name: d.name, ...sheetLinks(origin, d, a.lang ?? 'en') })
       } catch (e) {
         return fail((e as Error).message)
@@ -192,6 +202,55 @@ export function createMcpServer({ origin }: { origin: string }) {
       }
     },
   )
+
+  if (saved) {
+    server.registerTool(
+      'list_designs',
+      {
+        title: 'Find saved designs',
+        description: 'The team\'s saved designs, newest first: id, name, job, project, how many pieces, when it last changed. query matches the name or job; project_id limits it to one project.',
+        inputSchema: { query: z.string().max(100).optional(), project_id: z.string().max(64).optional(), limit: z.number().int().min(1).max(200).optional() },
+        annotations: { readOnlyHint: true },
+      },
+      async (a) => {
+        try {
+          return json(await listDesigns({ query: a.query, projectId: a.project_id, limit: a.limit }))
+        } catch (e) {
+          return fail((e as Error).message)
+        }
+      },
+    )
+
+    server.registerTool(
+      'list_projects',
+      { title: 'Saved projects', description: 'Projects (jobs) with their address, notes and how many designs each has.', inputSchema: {}, annotations: { readOnlyHint: true } },
+      async () => {
+        try {
+          return json(await listProjects())
+        } catch (e) {
+          return fail((e as Error).message)
+        }
+      },
+    )
+
+    server.registerTool(
+      'save_design',
+      {
+        title: 'Save a design',
+        description: 'Saves design JSON to the team\'s saved designs: a new id makes a new design, an existing id saves over that design (the app shows the change). Check it with make_design_link first. Returns the link that opens it.',
+        inputSchema: { design: z.record(z.string(), z.unknown()).describe('The design JSON (see design_guide)'), lang },
+        annotations: { destructiveHint: true },
+      },
+      async (a) => {
+        try {
+          const d = await saveDesign(drawable(checkDesign(a.design)))
+          return json({ saved: { id: d.id, name: d.name, updatedAt: d.updatedAt }, ...sheetLinks(origin, d, a.lang ?? 'en') })
+        } catch (e) {
+          return fail((e as Error).message)
+        }
+      },
+    )
+  }
 
   return server
 }
