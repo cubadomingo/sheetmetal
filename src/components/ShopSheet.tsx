@@ -3,11 +3,11 @@ import { mergedBuilt, place, shopPieces, type Placed } from '../lib/assembly'
 import { boxMatrix, edgeGaps, type EdgeGaps } from '../lib/boxedit'
 import { forShop, type FieldCut } from '../lib/fabricate'
 import { faceAxes } from '../lib/geometry'
-import { extensionJointText, extensionRows, extensionSize, extensionTitle, faceName, gapText, openingLabel, profileText, spacerNotes, gaugeOf, reachText, sizeText, specRows, title } from '../lib/defaults'
+import { newBox, extensionJointText, extensionRows, extensionSize, extensionTitle, faceName, gapText, openingLabel, profileText, spacerNotes, gaugeOf, reachText, sizeText, specRows, title } from '../lib/defaults'
 import { extensionOf, type Extension } from '../lib/extension'
 import { boxBounds, drawViews, isoView, type IsoBox, type IsoView, type View } from '../lib/drawing'
 import { LANGS, sideWord, words, type Lang } from '../lib/i18n'
-import type { Box, Design, Face, Opening, Settings } from '../lib/types'
+import type { Box, Design, Face, Opening, Settings, Straight } from '../lib/types'
 import { fmtIn } from '../lib/units'
 import { isShaped, outlineOf, simplify, wallNormal, walls, wallSize } from '../lib/outline'
 
@@ -670,6 +670,82 @@ function OutlineSvg({ box, lang }: { box: Box; lang: Lang }) {
 }
 
 /** Every opening in the piece (its collars included) that has spacers, with how to name it. */
+/** A loose collar's spacers, drawn like a box opening's: the collar as a hole that deep in a box its size. */
+function collarSpacers(p: Straight): { box: Box; o: Opening; side: (f: Face) => Face } | null {
+  if (!p.spacers || p.profile.shape !== 'rect') return null
+  const box = newBox(p.profile.w, p.profile.h + 2, p.length)
+  const o: Opening = { id: 'c', face: 'front', u: 0, v: 0, profile: p.profile, collar: p.length, spacers: p.spacers, spacerWidth: p.spacerWidth }
+  return { box, o, side: (f) => f }
+}
+
+/** The flange a loose collar screws on with: its end seen straight on, the flange shaded, its width called out. */
+function FlangeSvg({ p, lang }: { p: Straight; lang: Lang }) {
+  const es = lang === 'es'
+  const f = p.flange ?? 0
+  const pr = p.profile
+  const [w, h] = pr.shape === 'round' ? [pr.d, pr.d] : [pr.w, pr.h]
+  const ow = w + 2 * f
+  const oh = h + 2 * f
+  const scale = Math.min(620 / ow, 120 / oh, 20)
+  const L = 30
+  const T = 34
+  const fw = ow * scale
+  const fh = oh * scale
+  const W = L + fw + 90
+  const H = T + fh + 56
+  const fx = f * scale
+  const round = pr.shape === 'round'
+  return (
+    <figure className="view place">
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} fontFamily="system-ui, sans-serif">
+        {round ? (
+          <>
+            <circle cx={L + fw / 2} cy={T + fh / 2} r={fw / 2} fill="#dde2e7" stroke="#111" strokeWidth={1.2} />
+            <circle cx={L + fw / 2} cy={T + fh / 2} r={(w * scale) / 2} fill="#fff" stroke="#111" strokeWidth={1.2} />
+          </>
+        ) : (
+          <>
+            <rect x={L} y={T} width={fw} height={fh} fill="#dde2e7" stroke="#111" strokeWidth={1.2} />
+            <rect x={L + fx} y={T + fx} width={w * scale} height={h * scale} fill="#fff" stroke="#111" strokeWidth={1.2} />
+          </>
+        )}
+        <g stroke={RED} fill={RED} strokeWidth={0.8} fontSize={11.5} fontWeight={700}>
+          {/* the flange's width, at the left edge */}
+          <line x1={L} y1={T - 12} x2={L + fx} y2={T - 12} />
+          <line x1={L} y1={T - 16} x2={L} y2={T + 2} strokeWidth={0.5} />
+          <line x1={L + fx} y1={T - 16} x2={L + fx} y2={T + fx} strokeWidth={0.5} />
+          <text x={L + fx + 6} y={T - 8} stroke="none">
+            {fmtIn(f)} {es ? 'pestaña' : 'flange'}
+          </text>
+        </g>
+        <g stroke={BLUE} fill={BLUE} strokeWidth={0.8} fontSize={11.5}>
+          <line x1={L} y1={T + fh + 16} x2={L + fw} y2={T + fh + 16} />
+          <line x1={L - 3} y1={T + fh + 19} x2={L + 3} y2={T + fh + 13} />
+          <line x1={L + fw - 3} y1={T + fh + 19} x2={L + fw + 3} y2={T + fh + 13} />
+          <text x={L + fw / 2} y={T + fh + 32} textAnchor="middle" stroke="none">
+            {fmtIn(ow)} {es ? 'por fuera de la pestaña' : 'outside the flange'}
+          </text>
+          <line x1={L + fw + 16} y1={T} x2={L + fw + 16} y2={T + fh} />
+          <line x1={L + fw + 13} y1={T + 3} x2={L + fw + 19} y2={T - 3} />
+          <line x1={L + fw + 13} y1={T + fh + 3} x2={L + fw + 19} y2={T + fh - 3} />
+          <text x={L + fw + 22} y={T + fh / 2 + 4} stroke="none">
+            {fmtIn(oh)}
+          </text>
+        </g>
+      </svg>
+      <figcaption>
+        <strong>{es ? `Pestaña: ${fmtIn(f)} alrededor` : `Flange: ${fmtIn(f)} all around`}</strong>
+        <span>
+          {es
+            ? `Doblada hacia afuera a 90° en un extremo del cuello de ${profileText(pr, lang)}. Se atornilla a la caja en obra.`
+            : `Bent out 90° at one end of the ${profileText(pr, lang)} collar. It screws to the box on site.`}
+        </span>
+        <small>{es ? 'Mirando el extremo con la pestaña' : 'Looking at the flanged end'}</small>
+      </figcaption>
+    </figure>
+  )
+}
+
 function spacerOpenings(group: Placed[], lang: Lang) {
   const es = lang === 'es'
   const host = group[0].piece
@@ -762,6 +838,8 @@ function PieceCard({ group, lang }: { group: Placed[]; lang: Lang }) {
       {placements(group, lang).map((p) => (
         <PlacementSvg key={p.id} p={p} lang={lang} />
       ))}
+      {pl.piece.kind === 'straight' && pl.piece.flange ? <FlangeSvg p={pl.piece} lang={lang} /> : null}
+      {pl.piece.kind === 'straight' && collarSpacers(pl.piece) && <SpacerSvg {...collarSpacers(pl.piece)!} label={title(pl.piece, lang)} lang={lang} />}
       {spacerOpenings(group, lang).map((s) => (
         <SpacerSvg key={s.key} box={s.box} o={s.o} side={s.side} label={s.label} lang={lang} />
       ))}

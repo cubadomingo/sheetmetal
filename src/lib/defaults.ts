@@ -474,12 +474,14 @@ export function spacerNotes(b: Box, o: Opening, lang: Lang = 'en', side: (f: Fac
   const at = layout(b, o)
   const from = side(sp.alongU ? at.acrossSide : at.upSide)
   const pcs = es ? `${sp.n} ${sp.n === 1 ? 'pza' : 'pzas'}` : `${sp.n} pc${sp.n === 1 ? '' : 's'}`
+  // as long as the collar: it runs the whole way
+  const full = sp.inCollar && sp.strap >= o.collar - 1e-6
   return {
     sp,
     from,
     plate: es
-      ? `${pcs}: placa plana de ${fmtIn(sp.across)} x ${fmtIn(sp.strap)}, parada de canto, de lado largo a lado largo, ${fmtIn(sp.strap)} hacia adentro desde la boca${sp.inCollar ? ' del cuello' : ''}`
-      : `${pcs}: flat ${fmtIn(sp.across)} x ${fmtIn(sp.strap)} plate, set on edge from long side to long side, ${fmtIn(sp.strap)} in from the ${sp.inCollar ? "collar's open end" : 'mouth'}`,
+      ? `${pcs}: placa plana de ${fmtIn(sp.across)} x ${fmtIn(sp.strap)}, parada de canto, de lado largo a lado largo, ${full ? 'todo el largo del cuello' : `${fmtIn(sp.strap)} hacia adentro desde la boca${sp.inCollar ? ' del cuello' : ''}`}`
+      : `${pcs}: flat ${fmtIn(sp.across)} x ${fmtIn(sp.strap)} plate, set on edge from long side to long side, ${full ? 'the full length of the collar' : `${fmtIn(sp.strap)} in from the ${sp.inCollar ? "collar's open end" : 'mouth'}`}`,
     spacing: es
       ? `A ${fmtIn(sp.pitch)} de centro a centro; el primero a ${fmtIn(sp.pitch)} ${fromSide(from, lang)}`
       : `${fmtIn(sp.pitch)} on center; the first one ${fmtIn(sp.pitch)} from ${fromSide(from, lang)}`,
