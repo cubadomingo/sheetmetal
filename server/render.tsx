@@ -102,7 +102,7 @@ export function drawings(design: Design, kind: SheetKind = 'shop', o: SheetOptio
 export function sheetText(design: Design, kind: SheetKind = 'shop', o: SheetOptions = {}): string {
   const html = sheetMarkup(design, kind, o)
     // the app's toolbar (back, company, language, print) isn't part of the sheet
-    .replace(/<div class="shop-bar no-print">[\s\S]*?(?=<div class="sheet">)/, '')
+    .replace(/<div class="shop-bar no-print">[\s\S]*?(?=<div class="sheet[ "])/, '')
     // drop the drawings' own labels: they're numbers floating in a picture
     .replace(/<svg[\s\S]*?<\/svg>/g, '')
     .replace(/<\/(tr|p|h1|h2|h3|li|figcaption|header|article|section|small)>/g, '$&\n')
