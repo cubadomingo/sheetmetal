@@ -840,7 +840,8 @@ export function ShopSheet({ kind, design, placed, settings, snapshot, onSettings
           </div>
         </header>
 
-        {snapshot && (
+        {/* the picture shows it installed: only the field sheet gets it, so the shop builds from the drawings */}
+        {kind === 'field' && snapshot ? (
           <section className="assembly">
             <img src={snapshot} alt="Assembly" />
             <p>
@@ -848,6 +849,8 @@ export function ShopSheet({ kind, design, placed, settings, snapshot, onSettings
               {W.sheetNote}
             </p>
           </section>
+        ) : (
+          <p className="sheet-note">{W.sheetNote}</p>
         )}
 
         <section>

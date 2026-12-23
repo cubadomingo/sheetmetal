@@ -781,6 +781,8 @@ function Rig({ placed, apiRef }: { placed: Map<string, Placed>; apiRef: React.Mu
       const at = c.clone().addScaledVector(dirNow, dist * 0.95 * room)
       if (ctl) {
         // apply now: the shop sheet takes its picture right after a fit
+        // turning on the spot under the pointer leaves a focal offset behind: clear it or the view stays shifted
+        ctl.setFocalOffset(0, 0, 0, false)
         ctl.setLookAt(at.x, at.y, at.z, c.x, c.y, c.z, false)
         ctl.update(0)
       }
