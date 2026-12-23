@@ -44,6 +44,17 @@ export async function getDesign(id: string): Promise<Design> {
   return checkDesign(data.data)
 }
 
+/** A design ready to draw: its project's name and address on the sheet, as the app prints it. */
+export async function getDesignForSheet(id: string): Promise<Design> {
+  const d = await getDesign(id)
+  if (!d.projectId) return d
+  const { data, error } = await db().from('sheetmetal_projects').select('data').eq('id', d.projectId).maybeSingle()
+  if (error || !data) return d
+  const p = data.data as Project
+  const job = [p.name, p.address].filter(Boolean).join(' · ')
+  return job ? { ...d, job } : d
+}
+
 /** Saves a design (new, or over the one with its id): it shows up in the app for everyone signed in. */
 export async function saveDesign(d: Design): Promise<Design> {
   const saved = { ...d, updatedAt: new Date().toISOString() }

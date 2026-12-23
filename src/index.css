@@ -675,7 +675,7 @@ table {
     background: #fff !important;
   }
   .view.iso svg {
-    max-height: 3in;
+    max-height: 4in;
     width: auto;
   }
   .views {
@@ -687,17 +687,14 @@ table {
     page-break-inside: avoid;
   }
   .view.place svg {
-    max-height: 1.8in;
+    max-height: 2.6in;
     width: auto;
   }
   .view.place svg.side {
-    max-height: 1.6in;
+    max-height: 2.3in;
   }
   .view.place figcaption {
     font-size: 13px;
-  }
-  .view.iso svg {
-    max-height: 2.7in;
   }
   .views .view:not(.iso) svg {
     max-height: 1.8in;
@@ -709,13 +706,30 @@ table {
     font-size: 13px;
     padding: 3px 6px;
   }
-  /* each piece on its own page, so the shop can hand them out */
+  /* a piece may run over pages (its drawings don't split); kept whole it would leave page 1 blank */
   .sheet .card {
-    break-before: page;
-    page-break-before: always;
+    break-inside: auto;
+    page-break-inside: auto;
     border: none;
     padding: 0;
     margin-top: 0;
+  }
+  /* shop sheet with several pieces: each on its own page, so the shop can hand them out.
+     One piece (and the field sheet) just flows, so page 1 isn't the parts table alone. */
+  .sheet.shop-kind.multi .card {
+    break-before: page;
+    page-break-before: always;
+  }
+  /* a cut's heading stays with its drawing; a piece's title stays with its isometric */
+  .field-cut,
+  .card > header {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .field-cut > header,
+  .card > header {
+    break-after: avoid;
+    page-break-after: avoid;
   }
 }
 .box-form input {

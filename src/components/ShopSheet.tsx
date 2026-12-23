@@ -999,7 +999,7 @@ export function ShopSheet({ kind, design, placed, settings, snapshot, onSettings
         </button>
       </div>
 
-      <div className="sheet">
+      <div className={`sheet ${kind}-kind${groups.length > 1 ? ' multi' : ''}`}>
         <header className="sheet-head">
           <div>
             <small className="kicker">{kind === 'shop' ? W.takeoffFor : W.fieldSheet}</small>

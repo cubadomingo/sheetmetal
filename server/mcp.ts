@@ -7,7 +7,7 @@ import { place } from '../src/lib/assembly'
 import { exampleDesign } from '../src/lib/defaults'
 import { checkDesign, decodeDesign, designLink, encodeDesign } from '../src/lib/share'
 import type { Design } from '../src/lib/types'
-import { getDesign as savedDesign, listDesigns, listProjects, saveDesign } from './db'
+import { getDesignForSheet, listDesigns, listProjects, saveDesign } from './db'
 import { cutList } from './package'
 import { svgToPng } from './png'
 import { drawings, sheetText, type SheetKind } from './render'
@@ -34,7 +34,7 @@ const fail = (message: string) => ({ content: [{ type: 'text' as const, text: me
 async function getDesign(a: { design_id?: string; design_link?: string; design?: Record<string, unknown> }, saved: boolean): Promise<Design> {
   if (a.design_id) {
     if (!saved) throw new Error('This connector has no saved designs: give design_link (from the app: Designs > Copy link for Claude).')
-    return savedDesign(a.design_id)
+    return getDesignForSheet(a.design_id)
   }
   if (a.design_link) return decodeDesign(a.design_link)
   if (a.design) return checkDesign(a.design)
