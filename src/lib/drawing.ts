@@ -291,6 +291,8 @@ export interface IsoView {
   tags: { n: number; at: Pt }[]
   /** labels on boxes set into the piece: a leader from `at` pointing `dir` (unit, paper) */
   callouts: { at: Pt; dir: Pt; text: string }[]
+  /** faces left fully open that you can see: their outline on paper, marked so nobody reads them as metal */
+  openFaces: Pt[][]
 }
 
 /** A box in the piece's own axes: the piece itself, or one set into it. */
@@ -464,8 +466,24 @@ export function isoView(p: Piece, built: Built, parts: IsoBox[] = [], lang: Lang
       if (seen(c)) tags.push({ n, at: isoPt(c) })
     }
 
+  const openFaces: Pt[][] = []
+  if (p.kind === 'box')
+    for (const o of p.openings) {
+      if (!o.full || o.blank) continue
+      const f = faceAxes(o.face, p.w, p.h, p.l)
+      if (f.n.dot(ISO_LOOK) <= 0) continue
+      openFaces.push(
+        [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ].map(([a, b]) => isoPt(f.center.clone().addScaledVector(f.u, (a * f.du) / 2).addScaledVector(f.v, (b * f.dv) / 2))),
+      )
+    }
+
   mesh.material.dispose()
-  return { name: words(lang).iso, segs, minX, maxX, minY, maxY, dims, tags, callouts }
+  return { name: words(lang).iso, segs, minX, maxX, minY, maxY, dims, tags, callouts, openFaces }
 }
 
 /** Corners of a box (in its own centered axes) mapped through m, as an axis-aligned box. */

@@ -72,6 +72,7 @@ function ViewSvg({ view, scale, open }: { view: View; scale: number; open: strin
   return (
     <figure className="view">
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
+        {view.open && <rect x={tx(body.minX)} y={ty(body.maxY)} width={(body.maxX - body.minX) * scale} height={(body.maxY - body.minY) * scale} fill={OPEN_FILL} />}
         <g stroke="#111" strokeWidth={1} strokeLinecap="round">
           {view.segs.map(([x1, y1, x2, y2], i) => (
             <line key={i} x1={tx(x1)} y1={ty(y1)} x2={tx(x2)} y2={ty(y2)} />
@@ -143,10 +144,12 @@ const ISO_W = 780
 const ISO_H = 440
 const ISO_PAD = 56
 const BLUE = '#2a6fb8'
+const RED = '#c2412d'
+const OPEN_FILL = '#fbe3df'
 const PART = '#1f7a6f'
 
 /** The isometric drawing: visible lines, sizes standing off the edges, opening numbers. */
-function IsoSvg({ view }: { view: IsoView }) {
+function IsoSvg({ view, open }: { view: IsoView; open: string }) {
   const sw = Math.max(1e-3, view.maxX - view.minX)
   const sh = Math.max(1e-3, view.maxY - view.minY)
   const scale = Math.min((ISO_W - ISO_PAD * 2) / sw, (ISO_H - ISO_PAD * 2) / sh, 14)
@@ -168,11 +171,26 @@ function IsoSvg({ view }: { view: IsoView }) {
   return (
     <figure className="view iso">
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
+        {/* an open face: tinted, with the word on it (drawn over the lines), so nobody reads it as metal */}
+        {view.openFaces.map((pts, i) => (
+          <polygon key={i} points={pts.map((q) => `${tx(q[0])},${ty(q[1])}`).join(' ')} fill={OPEN_FILL} />
+        ))}
         <g stroke="#111" strokeWidth={1.1} strokeLinecap="round">
           {view.segs.map(([x1, y1, x2, y2], i) => (
             <line key={i} x1={tx(x1)} y1={ty(y1)} x2={tx(x2)} y2={ty(y2)} />
           ))}
         </g>
+        {view.openFaces.map((pts, i) => {
+          const cx = pts.reduce((a, q) => a + tx(q[0]), 0) / pts.length
+          const cy = pts.reduce((a, q) => a + ty(q[1]), 0) / pts.length
+          return (
+            <g key={i}>
+              <text x={cx} y={cy + 4} textAnchor="middle" fill={RED} fontSize={12} fontWeight={700} letterSpacing={2} fontFamily="system-ui, sans-serif" stroke="#fff" strokeWidth={3} paintOrder="stroke">
+                {open}
+              </text>
+            </g>
+          )
+        })}
         {view.dims.map((d, i) => {
           const color = d.part ? PART : BLUE
           // paper y runs up, the svg's runs down
@@ -713,7 +731,7 @@ function PieceCard({ group, lang }: { group: Placed[]; lang: Lang }) {
           {pl.piece.qty} {pl.piece.qty === 1 ? W.pc : W.pcs} · {W.gauge.toLowerCase()} {gaugeOf(pl.piece)}
         </div>
       </header>
-      <IsoSvg view={iso} />
+      <IsoSvg view={iso} open={W.open} />
       {pl.piece.kind === 'box' && isShaped(pl.piece) && <OutlineSvg box={pl.piece} lang={lang} />}
       {placements(group, lang).map((p) => (
         <PlacementSvg key={p.id} p={p} lang={lang} />
