@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { catchCenter, catchEdge, clampOpening } from '../boxedit'
-import { newBox, opening, rect } from '../defaults'
+import { defaultGauge, newBox, opening, rect } from '../defaults'
 import { extensionTitle } from '../defaults'
 
 describe('catchCenter', () => {
@@ -38,5 +38,12 @@ describe('clampOpening', () => {
     expect(near.u).toBe(17.5)
     const flush = clampOpening(b, opening({ face: 'right', u: 18, v: 0, profile: rect(12, 4), collar: 0 }))
     expect(flush.u).toBe(18)
+  })
+})
+
+describe('defaultGauge for a box', () => {
+  it('goes by the panel span, not the length', () => {
+    expect(defaultGauge(newBox(12, 4, 64))).toBe(26)
+    expect(defaultGauge(newBox(84, 24, 36))).toBe(24)
   })
 })

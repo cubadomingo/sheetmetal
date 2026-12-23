@@ -72,7 +72,9 @@ export function defaultGauge(p: Piece): number {
       isRound = p.from.shape === 'round' && p.to.shape === 'round'
       break
     case 'box':
-      size = Math.max(p.w, p.h, p.l)
+      // a panel flexes across its short way, so the gauge goes by the widest span across a
+      // panel: the middle size. A 12 x 4 run 64" long is 12" duct (26 ga), not 64".
+      size = [p.w, p.h, p.l].sort((a, b) => a - b)[1]
       break
   }
   if (isRound) return size <= 14 ? 26 : size <= 24 ? 24 : size <= 36 ? 22 : 20

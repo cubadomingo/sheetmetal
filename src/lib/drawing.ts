@@ -377,7 +377,10 @@ export function isoView(p: Piece, built: Built, parts: IsoBox[] = [], lang: Lang
     // The usual three: width along the bottom front edge, depth along the
     // bottom right edge, height up the front left corner.
     dims.push({ a: isoPt(V(x0, y0, z1)), b: isoPt(V(x1, y0, z1)), off: unit(V(0, 0, 1)), text: fmtIn(p.w) })
-    dims.push({ a: isoPt(V(x1, y0, z1)), b: isoPt(V(x1, y0, z0)), off: unit(V(1, 0, 0)), text: fmtIn(p.l) })
+    // depth on the right, unless a box merged onto the right side is in the way: then up the left top edge
+    const onRight = parts.some((b) => b.part && b.min.x >= x1 - 0.05)
+    if (onRight) dims.push({ a: isoPt(V(x0, y1, z1)), b: isoPt(V(x0, y1, z0)), off: unit(V(-1, 0, 0)), text: fmtIn(p.l) })
+    else dims.push({ a: isoPt(V(x1, y0, z1)), b: isoPt(V(x1, y0, z0)), off: unit(V(1, 0, 0)), text: fmtIn(p.l) })
     dims.push({ a: isoPt(V(x0, y0, z1)), b: isoPt(V(x0, y1, z1)), off: unit(V(-1, 0, 0)), text: fmtIn(p.h) })
   }
   // Boxes set into it: each size on the edge you can see that sits furthest
