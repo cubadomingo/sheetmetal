@@ -6,7 +6,7 @@ Standalone 3D sheet metal design app (Vite, React 19, three.js via @react-three/
 
 - Everything committed is public. No secrets, customer names, addresses, job files or internal business details in code, comments, docs or commits. Examples use made-up designs.
 - No business name or logo hard-coded: the company line on the shop sheet is a user setting.
-- The app stores nothing on a server: browser localStorage or a file the user saves.
+- The app stores nothing on a server by default: browser localStorage or a file the user saves. Online saving (`src/lib/cloud.ts`) is opt-in by build env (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, optional `VITE_GOOGLE_DOMAIN`); no project URL, key or domain in the code. Schema for other deployers: `supabase/sheetmetal_designs.sql`.
 
 ## Conventions
 

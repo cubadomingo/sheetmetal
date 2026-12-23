@@ -20,7 +20,7 @@ Open source under [MIT-0](LICENSE). It runs entirely in the browser; nothing is 
 - **English or Spanish.** The whole shop sheet switches language with one click.
 - Sizes are inches. Type `12 1/2`, `12-1/2`, `12.5` or `2'6`; drawings read in fractions to 1/16".
 - Gauges start from a size-based default and can be set per piece.
-- Designs save in the browser and to/from a `.sheetmetal.json` file.
+- Designs save in the browser and to/from a `.sheetmetal.json` file. Optional online saving: build with `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (Supabase, Google sign-in; table in `supabase/sheetmetal_designs.sql`) and a **Sign in** button appears; signed in, designs autosave online and show up on any device. Without those settings nothing leaves the browser.
 
 ## Run it
 
@@ -49,6 +49,7 @@ corepack pnpm build
 | `src/lib/i18n.ts` | Shop sheet words in English and Spanish |
 | `src/lib/units.ts` | Fraction formatting and parsing |
 | `src/lib/storage.ts` | localStorage and design files |
+| `src/lib/cloud.ts` | Optional online saving (Supabase + Google sign-in), off unless the env vars are set |
 | `src/components/` | 3D viewport, inspector, shop sheet, form fields |
 
 ## Limits

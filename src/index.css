@@ -141,6 +141,24 @@ textarea {
   background: var(--blue-soft);
   border-radius: 6px;
 }
+.dd-note {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 4px 8px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.cloud {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.cloud.error {
+  color: var(--red);
+  font-weight: 600;
+}
 .dd-row small {
   display: block;
   color: var(--muted);

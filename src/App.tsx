@@ -22,7 +22,8 @@ import {
 } from './lib/defaults'
 import { boxMatrix, clampOpening, fromLayout, reshapeBox } from './lib/boxedit'
 import { isValid, outlineOf, simplify } from './lib/outline'
-import { deleteDesign, download, exportFile, importFile, loadCurrent, loadDesigns, loadSettings, safeName, saveDesign, saveSettings } from './lib/storage'
+import { cacheDesign, contentKey, deleteDesign, download, exportFile, importFile, loadCurrent, loadDesigns, loadSettings, safeName, saveDesign, saveSettings } from './lib/storage'
+import { cloudEnabled, listDesigns, mergeDesigns, pushDesign, removeDesign, signIn, signOut, takeSignInError, useSession } from './lib/cloud'
 import type { Box, Design, Face, Piece, Profile, Settings } from './lib/types'
 
 import { Inspector } from './components/Inspector'
@@ -146,10 +147,91 @@ export default function App() {
 
   const placed = useMemo(() => place(design), [design])
 
+  // Saving: this browser right away, online too when signed in. Only real changes count (opening a design
+  // doesn't touch its save time), so the newest copy wins when browsers and devices meet.
+  const session = useSession()
+  const userId = session?.user.id ?? null
+  const [online, setOnline] = useState<Design[] | null>(null)
+  const [cloudState, setCloudState] = useState<'saving' | 'saved' | 'error'>('saved')
+  const lastSaved = useRef(contentKey(design))
+  const designRef = useRef(design)
   useEffect(() => {
-    const t = setTimeout(() => saveDesign({ ...design, updatedAt: new Date().toISOString() }), 300)
-    return () => clearTimeout(t)
+    designRef.current = design
   }, [design])
+
+  const upload = useCallback((d: Design) => {
+    setCloudState('saving')
+    pushDesign(d).then(
+      () => {
+        setCloudState('saved')
+        setOnline((l) => (l ? [d, ...l.filter((x) => x.id !== d.id)] : l))
+      },
+      () => setCloudState('error'),
+    )
+  }, [])
+
+  const persist = useCallback(
+    (d: Design) => {
+      if (contentKey(d) === lastSaved.current) return
+      const stamped = { ...d, updatedAt: new Date().toISOString() }
+      lastSaved.current = contentKey(stamped)
+      saveDesign(stamped)
+      if (userId) upload(stamped)
+    },
+    [userId, upload],
+  )
+
+  useEffect(() => {
+    const t = setTimeout(() => persist(design), 600)
+    return () => clearTimeout(t)
+  }, [design, persist])
+
+  useEffect(() => {
+    const err = takeSignInError()
+    if (err) alert(`Sign-in didn't work: ${err}`)
+  }, [])
+
+  // On sign-in: upload what only this browser has (or changed here since), bring down the rest.
+  useEffect(() => {
+    if (!userId) return
+    let live = true
+    ;(async () => {
+      try {
+        setCloudState('saving')
+        const { upload: up, merged } = mergeDesigns(Object.values(loadDesigns()), await listDesigns())
+        for (const d of up) await pushDesign(d)
+        merged.forEach(cacheDesign)
+        if (!live) return
+        setOnline(merged)
+        setCloudState('saved')
+        const cur = designRef.current
+        const newer = merged.find((d) => d.id === cur.id)
+        const mine = loadDesigns()[cur.id]?.updatedAt ?? cur.updatedAt
+        if (newer && newer.updatedAt > mine && contentKey(newer) !== contentKey(cur)) {
+          lastSaved.current = contentKey(newer)
+          setDesign(newer)
+          setPast([])
+          setFuture([])
+        }
+      } catch {
+        if (live) setCloudState('error')
+      }
+    })()
+    return () => {
+      live = false
+    }
+  }, [userId])
+
+  const refreshOnline = () => {
+    if (!userId) return
+    listDesigns().then((l) => {
+      l.forEach((d) => {
+        const here = loadDesigns()[d.id]
+        if (!here || d.updatedAt > here.updatedAt) cacheDesign(d)
+      })
+      setOnline(mergeDesigns(Object.values(loadDesigns()), l).merged)
+    }, () => setCloudState('error'))
+  }
   useEffect(() => saveSettings(settings), [settings])
 
   const commit = useCallback(
@@ -437,7 +519,9 @@ export default function App() {
   }, [undo, redo, remove, removeOpening, select, selected, selOpening, selFace, placing, shapeEdit, selCorner, removeCorner, endShape])
 
   const switchTo = (d: Design) => {
-    saveDesign(design)
+    persist(design)
+    // a saved design opens without a new save time; a new or imported one gets saved
+    lastSaved.current = loadDesigns()[d.id] ? contentKey(d) : ''
     setDesign(d)
     setPast([])
     setFuture([])
@@ -470,7 +554,7 @@ export default function App() {
   const selPl = selected ? placed.get(selected) : undefined
   const targetPort = target ? portOf(placed.get(target.pieceId), target.port) : undefined
   const mismatches = [...placed.values()].filter((p) => p.mismatch).length
-  const designs = Object.values(loadDesigns()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const designs = (userId && online) || Object.values(loadDesigns()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 
   if (mode === 'shop')
     return (
@@ -501,9 +585,32 @@ export default function App() {
           Redo
         </button>
         <div className="menu">
-          <button onClick={() => setOpenList((o) => !o)}>Designs ▾</button>
+          <button
+            onClick={() => {
+              if (!openList) refreshOnline()
+              setOpenList((o) => !o)
+            }}
+          >
+            Designs ▾
+          </button>
           {openList && (
             <div className="dropdown">
+              {cloudEnabled &&
+                (session ? (
+                  <div className="dd-note">
+                    Saving online as {session.user.email}
+                    <button className="link" onClick={() => signOut()}>
+                      Sign out
+                    </button>
+                  </div>
+                ) : (
+                  <div className="dd-note">
+                    Saved in this browser only.
+                    <button className="link" onClick={() => signIn().catch((e: Error) => alert(e.message))}>
+                      Sign in to save online
+                    </button>
+                  </div>
+                ))}
               <button onClick={() => switchTo(newDesign())}>+ New design</button>
               <button onClick={() => switchTo(exampleDesign())}>+ New from example</button>
               <button onClick={() => fileRef.current?.click()}>Open file…</button>
@@ -519,9 +626,19 @@ export default function App() {
                     <button
                       className="link danger"
                       onClick={() => {
-                        if (confirm(`Delete "${d.name}" from this browser?`)) {
-                          deleteDesign(d.id)
-                          setOpenList(false)
+                        if (!userId) {
+                          if (confirm(`Delete "${d.name}" from this browser?`)) {
+                            deleteDesign(d.id)
+                            setOpenList(false)
+                          }
+                        } else if (confirm(`Delete "${d.name}"? It goes for everyone signed in, on every device.`)) {
+                          removeDesign(d.id).then(
+                            () => {
+                              deleteDesign(d.id)
+                              setOnline((l) => l?.filter((x) => x.id !== d.id) ?? l)
+                            },
+                            (e: Error) => alert(`Couldn't delete it online: ${e.message}`),
+                          )
                         }
                       }}
                     >
@@ -533,6 +650,16 @@ export default function App() {
             </div>
           )}
         </div>
+        {cloudEnabled &&
+          (session ? (
+            <span className={`cloud ${cloudState}`} title={session.user.email}>
+              {cloudState === 'saving' ? 'Saving…' : cloudState === 'saved' ? 'Saved online' : 'Not saved online'}
+            </span>
+          ) : session === null ? (
+            <button onClick={() => signIn().catch((e: Error) => alert(e.message))} title="Sign in with Google to keep your designs online">
+              Sign in
+            </button>
+          ) : null)}
         <button onClick={() => download(`${safeName(design.name)}.png`, api.current?.capture() ?? '')}>Export image</button>
         <button className="primary" onClick={openShop} disabled={!design.pieces.length}>
           Shop sheet

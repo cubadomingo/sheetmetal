@@ -1,4 +1,4 @@
-// Everything stays in this browser (localStorage) or in a file you save.
+// This browser's copy (localStorage) and design files. Online saving, when set up, is in cloud.ts.
 import { exampleDesign } from './defaults'
 import type { Design, Settings } from './types'
 
@@ -25,6 +25,16 @@ export function saveDesign(d: Design) {
   localStorage.setItem(DESIGNS, JSON.stringify(all))
   localStorage.setItem(CURRENT, d.id)
 }
+
+/** Keep a copy of a design in this browser without making it the open one. */
+export function cacheDesign(d: Design) {
+  const all = loadDesigns()
+  all[d.id] = d
+  localStorage.setItem(DESIGNS, JSON.stringify(all))
+}
+
+/** What a design holds, without its save time: equal keys mean nothing changed. */
+export const contentKey = (d: Design) => JSON.stringify([d.id, d.name, d.job, d.pieces])
 
 export function deleteDesign(id: string) {
   const all = loadDesigns()
