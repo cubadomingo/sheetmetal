@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { catchCenter, catchEdge } from '../boxedit'
+import { catchCenter, catchEdge, clampOpening } from '../boxedit'
+import { newBox, opening, rect } from '../defaults'
+import { extensionTitle } from '../defaults'
 
 describe('catchCenter', () => {
   it('pulls a hole onto the center line when it is close', () => {
@@ -18,5 +20,23 @@ describe('catchEdge', () => {
     expect(catchEdge(17.5, 12, 48)).toBe(18)
     expect(catchEdge(-17.25, 12, 48)).toBe(-18)
     expect(catchEdge(10, 12, 48)).toBe(10)
+  })
+})
+
+describe('extensionTitle', () => {
+  it('a short box set in is a collar, a long one is an extension', () => {
+    expect(extensionTitle('right', 'en', 2)).toBe('Collar on the right side')
+    expect(extensionTitle('right', 'en', 23)).toBe('Extension on the right side')
+    expect(extensionTitle('right', 'es', 23)).toBe('Extensión en el lado derecho')
+  })
+})
+
+describe('clampOpening', () => {
+  it('keeps 1/2" of metal around a hole, but leaves one running flush to the edge', () => {
+    const b = newBox(12, 4, 48)
+    const near = clampOpening(b, opening({ face: 'right', u: 17.8, v: 0, profile: rect(12, 4), collar: 0 }))
+    expect(near.u).toBe(17.5)
+    const flush = clampOpening(b, opening({ face: 'right', u: 18, v: 0, profile: rect(12, 4), collar: 0 }))
+    expect(flush.u).toBe(18)
   })
 })

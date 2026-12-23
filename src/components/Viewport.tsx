@@ -71,10 +71,13 @@ function PieceMesh({
   onHover,
   drag,
   lines,
+  tinted = false,
 }: {
   pl: Placed
   selected: boolean
   xray: boolean
+  /** part of the selected piece (a box merged into it): tinted like it, no lines of its own */
+  tinted?: boolean
   /**
    * A piece with boxes set into it draws its lines once, for all of it (no
    * seam where they run flush): the piece passes them, each box set into it
@@ -96,7 +99,7 @@ function PieceMesh({
     },
     [geom, edges],
   )
-  const color = selected ? '#d6e4f5' : pl.mismatch ? '#e9a7a0' : METAL
+  const color = selected || tinted ? '#d6e4f5' : pl.mismatch ? '#e9a7a0' : METAL
   return (
     <group matrixAutoUpdate={false} matrix={pl.world}>
       <mesh
@@ -132,17 +135,27 @@ function PieceMesh({
         />
       </mesh>
       <mesh geometry={geom} raycast={noHit}>
-        <meshStandardMaterial color={INSIDE} metalness={0.1} roughness={0.7} side={THREE.BackSide} transparent={xray} opacity={xray ? 0.55 : 1} depthWrite={!xray} />
-</mesh>
-      {(lines === undefined || selected) && (
-        <lineSegments geometry={edges}>
+        <meshStandardMaterial
+          color={INSIDE}
+          metalness={0.1}
+          roughness={0.7}
+          side={THREE.BackSide}
+          transparent={xray}
+          opacity={xray ? 0.55 : 1}
+          depthWrite={!xray}
+        />
+      </mesh>
+      {/* a piece with boxes merged in draws one outline for all of it, blue when it's selected */}
+      {lines ? (
+        <lineSegments geometry={lines}>
           <lineBasicMaterial color={selected ? BLUE : '#4b5157'} />
         </lineSegments>
-      )}
-      {lines && !selected && (
-        <lineSegments geometry={lines}>
-          <lineBasicMaterial color="#4b5157" />
-        </lineSegments>
+      ) : (
+        (lines === undefined || selected) && (
+          <lineSegments geometry={edges}>
+            <lineBasicMaterial color={selected ? BLUE : '#4b5157'} />
+          </lineSegments>
+        )
       )}
     </group>
   )
@@ -538,8 +551,50 @@ function CollarTag({ pl, ext }: { pl: Placed; ext: Extension }) {
   return <Label text={`Collar ${extensionSize(ext)}`} position={at} bg="#ffffffee" fg="#1f2328" size={0.03} />
 }
 
+/**
+ * A box set flush with an edge of the face it comes out of (an L, a T): its
+ * length measured from the far side of the piece, along that flush outer edge,
+ * the way the shop measures a leg. Null when it doesn't run flush.
+ */
+function legOverall(host: Placed, ext: Extension): { a: THREE.Vector3; b: THREE.Vector3; dir: THREE.Vector3; off: number; text: string } | null {
+  const hb = host.piece as Box
+  const o = ext.hole
+  const f = faceAxes(o.face, hb.w, hb.h, hb.l)
+  const [w, h] = o.profile.shape === 'rect' ? [o.profile.w, o.profile.h] : [o.profile.d, o.profile.d]
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.02
+  const lo = near(o.u - w / 2, -f.du / 2)
+  const hi = near(o.u + w / 2, f.du / 2)
+  const dn = near(o.v - h / 2, -f.dv / 2)
+  const up = near(o.v + h / 2, f.dv / 2)
+  if (!lo && !hi && !dn && !up) return null
+  const depth = Math.abs(f.n.x) * hb.w + Math.abs(f.n.y) * hb.h + Math.abs(f.n.z) * hb.l
+  // along the flush side, on its top edge when it's level with the piece's top
+  let u: number
+  let v: number
+  let side: THREE.Vector3
+  if (lo || hi) {
+    u = hi ? f.du / 2 : -f.du / 2
+    v = up ? f.dv / 2 : o.v + h / 2
+    side = f.u.clone().multiplyScalar(hi ? 1 : -1)
+  } else {
+    v = up ? f.dv / 2 : -f.dv / 2
+    u = o.u + w / 2
+    side = f.v.clone().multiplyScalar(up ? 1 : -1)
+  }
+  const M = boxMatrix(host)
+  const at = (n: number) => f.center.clone().addScaledVector(f.u, u).addScaledVector(f.v, v).addScaledVector(f.n, n).applyMatrix4(M)
+  const total = depth + ext.out
+  return {
+    a: at(-depth),
+    b: at(ext.out),
+    dir: side.transformDirection(M),
+    off: Math.min(10, Math.max(3, total * 0.07)),
+    text: `${fmtIn(total)} overall`,
+  }
+}
+
 /** Overall sizes of a box, drawn on it like a shop drawing. */
-function BoxDims({ pl, ext }: { pl: Placed; ext?: Extension | null }) {
+function BoxDims({ pl, ext, hideOut = false }: { pl: Placed; ext?: Extension | null; hideOut?: boolean }) {
   const b = pl.piece as Box
   const M = boxMatrix(pl)
   const reach = (faces: Face[]) => Math.max(0, ...b.openings.filter((o) => faces.includes(o.face)).map((o) => o.collar))
@@ -553,11 +608,13 @@ function BoxDims({ pl, ext }: { pl: Placed; ext?: Extension | null }) {
     const names = ext ? extensionSizeLabels(ext) : { w: 'Width', h: 'Height', l: 'Depth' }
     const tag = (k: 'w' | 'h' | 'l') =>
       names[k] === 'Sticks out' ? `sticks out ${fmtIn(ext ? ext.out : b[k])}` : `${fmtIn(b[k])} ${names[k][0]}`
+    // an L or T leg gets its overall length instead (drawn by the caller)
+    const show = (k: 'w' | 'h' | 'l') => !(hideOut && names[k] === 'Sticks out')
     return (
       <>
-        <DimLine a={P(-w, h, -l)} b={P(w, h, -l)} dir={D(0, 0, -1)} off={base + reach(['back'])} text={tag('w')} />
-        <DimLine a={P(w, -h + (b.sink ?? 0) * 2 * 0.5, l)} b={P(w, h, l)} dir={D(1, 0, 0)} off={base + reach(['right'])} text={tag('h')} />
-        <DimLine a={P(w, h, l)} b={P(w, h, -l)} dir={D(1, 0, 0)} off={base + reach(['right'])} text={tag('l')} />
+        {show('w') && <DimLine a={P(-w, h, -l)} b={P(w, h, -l)} dir={D(0, 0, -1)} off={base + reach(['back'])} text={tag('w')} />}
+        {show('h') && <DimLine a={P(w, -h + (b.sink ?? 0) * 2 * 0.5, l)} b={P(w, h, l)} dir={D(1, 0, 0)} off={base + reach(['right'])} text={tag('h')} />}
+        {show('l') && <DimLine a={P(w, h, l)} b={P(w, h, -l)} dir={D(1, 0, 0)} off={base + reach(['right'])} text={tag('l')} />}
       </>
     )
   }
@@ -629,7 +686,7 @@ function FaceHighlight({ pl, face }: { pl: Placed; face: Face }) {
 /**
  * Where a box sits on the box below it: the gaps from that face's edges to the
  * box's edges (out in the open, where they can be read), and the joint outlined:
- * green when it's open through, grey when it's closed off.
+ * green when air flows through, grey when it's closed off.
  */
 function MountDims({ host, holeId }: { host: Placed; holeId: string }) {
   const b = host.piece as Box
@@ -653,7 +710,8 @@ function MountDims({ host, holeId }: { host: Placed; holeId: string }) {
     <>
       <Lines pts={outline} color={color} onTop />
       <Lines pts={gaps.flatMap((g) => [g.a, g.b])} color={BLUE} onTop />
-      <Label text={o.blank ? 'closed off' : 'open through'} position={at(l, bt)} bg={color} size={0.022} />
+      {/* in the middle of the joint, clear of the sizes running along its edges */}
+      <Label text={o.blank ? 'closed: no air' : 'air flows through'} position={at(o.u, o.v)} bg={color} size={0.022} />
       {gaps.map((g, i) => (
         <Label key={i} text={fmtIn(g.len)} position={g.a.clone().add(g.b).multiplyScalar(0.5)} bg="#ffffffee" fg={BLUE} size={0.026} />
       ))}
@@ -840,6 +898,19 @@ export function Viewport(props: Props) {
   }, [placed])
   useEffect(() => () => groupLines.forEach((g) => g.dispose()), [groupLines])
   const selBox = sel && sel.piece.kind === 'box' ? sel : undefined
+  const lastClick = useRef({ id: '', at: 0 })
+  const hasMerged = (id: string) => [...placed.values()].some((k) => k.piece.id !== id && k.root === id && k.piece.kind === 'box' && isMountedBox(k.piece))
+  /** Selects a box, and on it the opening you hit, otherwise the face you clicked (inside or out). */
+  const pickOn = (pl: Placed, point: THREE.Vector3) => {
+    const b = pl.piece as Box
+    const id = openingAt(pl, point)
+    const o = id ? b.openings.find((x) => x.id === id) : undefined
+    const local = point.clone().applyMatrix4(boxMatrix(pl).invert())
+    onSelect(pl.piece.id)
+    if (!o && onCutWall(b, local)) return
+    if (o && !o.full) onSelectOpening(pl.piece.id, o.id)
+    else onSelectFace(pl.piece.id, o ? o.face : faceAt(b, local))
+  }
   const labels = useMemo(() => {
     const out: { key: string; text: string; at: THREE.Vector3; size: boolean }[] = []
     // one number per shop piece: a box set into another box is part of it
@@ -868,7 +939,9 @@ export function Viewport(props: Props) {
 
   const editing = !present && !drawing && selBox
   // the clean picture (client view) shows sizes; the sheet's render doesn't: its sizes are in the drawings
-  const dimBoxes = present ? (showSizes ? [...placed.values()].filter((p) => p.piece.kind === 'box') : []) : selBox ? [selBox] : []
+  // a selected piece brings the boxes merged into it: their sizes (a leg's overall length) show with it
+  const mergedIn = selBox && !selBox.piece.parentId ? [...placed.values()].filter((k) => k.piece.kind === 'box' && k.piece.id !== selBox.piece.id && k.root === selBox.piece.id && isMountedBox(k.piece)) : []
+  const dimBoxes = present ? (showSizes ? [...placed.values()].filter((p) => p.piece.kind === 'box') : []) : selBox ? [selBox, ...mergedIn] : []
 
   return (
     <Canvas
@@ -889,9 +962,8 @@ export function Viewport(props: Props) {
       )}
       {[...placed.values()].map((pl) => {
         const lines = pl.root !== pl.piece.id ? null : groupLines.get(pl.piece.id)
-        // a selected box set into another: the box under it goes see-through so you can see the joint
-        const seeInto = !present && sel?.piece.kind === 'box' && isMountedBox(sel.piece) && sel.piece.parentId === pl.piece.id
         const isSel = pl.piece.id === selected
+        const merged = pl.piece.kind === 'box' && isMountedBox(pl.piece) && placed.get(pl.piece.parentId!)?.piece.kind === 'box'
         const placingHere = isSel && placing && pl.piece.kind === 'box'
         // Select only selects: a box set into another slides with the Move tool
         return (
@@ -900,7 +972,8 @@ export function Viewport(props: Props) {
             pl={pl}
             lines={lines}
             selected={!present && isSel}
-            xray={xray || seeInto}
+            tinted={!present && merged && !isSel && pl.root === selected}
+            xray={xray}
             onHover={
               placingHere
                 ? (e) => {
@@ -921,16 +994,15 @@ export function Viewport(props: Props) {
                 onPlace(pl.piece.id, s.face, s.u, s.v)
                 return
               }
-              if (pl.piece.kind === 'box') {
-                // an opening if you hit one, otherwise the face you clicked (inside or out)
-                const b = pl.piece as Box
-                const id = openingAt(pl, e.point)
-                const o = id ? b.openings.find((x) => x.id === id) : undefined
-                onSelect(pl.piece.id)
-                if (!o && onCutWall(b, e.point.clone().applyMatrix4(boxMatrix(pl).invert()))) return
-                if (o && !o.full) onSelectOpening(pl.piece.id, o.id)
-                else onSelectFace(pl.piece.id, o ? o.face : faceAt(b, e.point.clone().applyMatrix4(boxMatrix(pl).invert())))
-              } else onSelect(pl.piece.id)
+              // a piece with boxes merged in is one piece: the first click takes all of it, no face.
+              // A second click on its main box picks a face; a double-click on a merged box opens that box.
+              const now = performance.now()
+              const twice = lastClick.current.id === pl.piece.id && now - lastClick.current.at < 400
+              lastClick.current = { id: pl.piece.id, at: now }
+              if (merged && selected !== pl.piece.id && !twice) return onSelect(pl.root)
+              if (hasMerged(pl.piece.id) && selected !== pl.piece.id) return onSelect(pl.piece.id)
+              if (pl.piece.kind === 'box') pickOn(pl, e.point)
+              else onSelect(pl.piece.id)
             }}
           />
         )
@@ -964,7 +1036,14 @@ export function Viewport(props: Props) {
         const ext = extensionOf(pl, pl.piece.parentId ? placed.get(pl.piece.parentId) : undefined)
         // in the clean picture a collar is part of the piece: one tag, not a second set of sizes
         if (present && ext) return <CollarTag key={`d-${pl.piece.id}`} pl={pl} ext={ext} />
-        return <BoxDims key={`d-${pl.piece.id}`} pl={pl} ext={ext} />
+        const host = pl.piece.parentId ? placed.get(pl.piece.parentId) : undefined
+        const leg = ext && host ? legOverall(host, ext) : null
+        return (
+          <group key={`d-${pl.piece.id}`}>
+            <BoxDims pl={pl} ext={ext} hideOut={!!leg} />
+            {leg && <DimLine {...leg} />}
+          </group>
+        )
       })}
 
       {!present &&

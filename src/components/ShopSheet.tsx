@@ -296,7 +296,7 @@ function partBoxes(group: Placed[], lang: Lang): IsoBox[] {
       k,
       group.find((p) => p.piece.id === kid.parentId),
     )
-    const label = e ? `${extensionTitle(e.face, lang)}: ${extensionSize(e, lang)}` : `${title(kid, lang)}: ${sizeText(kid, lang)}`
+    const label = e ? `${extensionTitle(e.face, lang, e.out)}: ${extensionSize(e, lang)}` : `${title(kid, lang)}: ${sizeText(kid, lang)}`
     out.push({ ...boxBounds(kid, m), part: true, outAxis, label })
   }
   return out
@@ -679,7 +679,7 @@ function spacerOpenings(group: Placed[], lang: Lang) {
   for (const e of extensions(group))
     for (const o of e.kid.openings)
       if (o.spacers) {
-        const t = extensionTitle(e.face, lang)
+        const t = extensionTitle(e.face, lang, e.out)
         const where = o.face === e.end ? (es ? 'punta' : 'end') : faceName(e.side(o.face), lang).toLowerCase()
         out.push({ key: o.id, box: e.kid, o, side: e.side, label: `${t}, ${where}` })
       }
@@ -704,7 +704,7 @@ function placements(group: Placed[], lang: Lang): Placement[] {
   return extensions(group).map((e) => ({
     id: e.kid.id,
     g: e.gaps,
-    name: `${extensionTitle(e.face, lang).toLowerCase()} (${extensionSize(e, lang)})`,
+    name: `${extensionTitle(e.face, lang, e.out).toLowerCase()} (${extensionSize(e, lang)})`,
     closed: e.closed,
     face: e.face,
     out: e.out,
@@ -791,7 +791,7 @@ function FieldCard({ c, placed, markOf, lang }: { c: FieldCut; placed: Map<strin
   const kid = c.loose[0] ? placed.get(c.loose[0]) : undefined
   const e = kid ? extensionOf(kid, placed.get(c.box.id)) : null
   const p: Placement = e
-    ? { id: o.id, g: e.gaps, name: `${extensionTitle(e.face, lang).toLowerCase()} (${extensionSize(e, lang)})`, closed: e.closed, face: e.face, out: e.out, sink: e.sink, parentDepth: depthAlong(e.parent, e.face) }
+    ? { id: o.id, g: e.gaps, name: `${extensionTitle(e.face, lang, e.out).toLowerCase()} (${extensionSize(e, lang)})`, closed: e.closed, face: e.face, out: e.out, sink: e.sink, parentDepth: depthAlong(e.parent, e.face) }
     : { id: o.id, g: edgeGaps(c.box, o), name: profileText(o.profile, lang), closed: false, face: o.face, out: o.collar, sink: 0, parentDepth: depthAlong(c.box, o.face), round: o.profile.shape === 'round', bend: c.by === 'flange' ? o.collar : undefined }
   const es = lang === 'es'
   // bent out of the box's own metal: the cut is smaller by the collar all around
@@ -920,7 +920,7 @@ export function ShopSheet({ kind, design, placed, settings, snapshot, onSettings
                     {title(pl.piece, lang)}
                     {extensions([pl, ...parts]).map((e) => (
                       <small key={e.kid.id} className="part-of">
-                        + {extensionTitle(e.face, lang).toLowerCase()}: {extensionSize(e, lang)}
+                        + {extensionTitle(e.face, lang, e.out).toLowerCase()}: {extensionSize(e, lang)}
                         {e.closed ? ` (${W.closedOff})` : ''}
                       </small>
                     ))}

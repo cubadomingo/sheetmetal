@@ -285,7 +285,8 @@ export function title(p: Piece, lang: Lang = 'en'): string {
     // the app's own names for a box set into another ("Box on front", then "Extension on front", now "Collar on front")
     const on = p.name.match(/^(?:box|extension|collar) on (?:the )?(.+)$/i)
     const f = on && (Object.keys(faceNamesEn) as Face[]).find((k) => faceNamesEn[k].toLowerCase() === on[1].toLowerCase())
-    if (f) return extensionTitle(f, lang)
+    // a box set into another sticks out its height (less what sinks in)
+    if (f) return extensionTitle(f, lang, p.kind === 'box' ? p.h - (p.sink ?? 0) : 0)
     if (!es) return p.name
     return ES_NAMES[p.name.toLowerCase()] ?? p.name
   }
@@ -407,9 +408,14 @@ const ES_ON: Record<Face, string> = {
   bottom: 'abajo',
 }
 
-/** "Collar on the front" / "Cuello en el frente" */
-export function extensionTitle(f: Face, lang: Lang = 'en'): string {
-  return lang === 'es' ? `Cuello ${ES_ON[f]}` : `Collar on the ${faceNamesEn[f].toLowerCase()}`
+/** Past this far out a box set into another is a leg of the piece, not a collar. */
+export const COLLAR_MAX = 6
+
+/** "Collar on the front" / "Cuello en el frente"; past 6" out "Extension on the front" / "Extensión en el frente" */
+export function extensionTitle(f: Face, lang: Lang = 'en', out = 0): string {
+  const long = out > COLLAR_MAX
+  if (lang === 'es') return `${long ? 'Extensión' : 'Cuello'} ${ES_ON[f]}`
+  return `${long ? 'Extension' : 'Collar'} on the ${faceNamesEn[f].toLowerCase()}`
 }
 
 /** "80 x 1, sticks out 4"" / "80 x 1, sale 4"" */
@@ -439,7 +445,7 @@ export function extensionRows(e: Extension, hostGauge: number, lang: Lang = 'en'
   const es = lang === 'es'
   const W = words(lang)
   const k = e.kid
-  const name = extensionTitle(e.face, lang)
+  const name = extensionTitle(e.face, lang, e.out)
   const rows: [string, string][] = []
   const label = (o: Opening) =>
     o.face === e.end ? (es ? `${name}: punta` : `${name}: end`) : `${name}: ${faceName(e.side(o.face), lang).toLowerCase()}`

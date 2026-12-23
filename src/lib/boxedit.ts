@@ -44,14 +44,16 @@ function extent(p: Profile): [number, number] {
 
 /**
  * Keeps an opening on its face with 1/2" of metal around it (centered if it can't fit).
- * margin 0: the hole under a box set into this one, which can run flush to the edge (an L).
+ * One already running flush to an edge stays there: that's a box merged in to make an L.
  */
-export function clampOpening(b: Box, o: Opening, margin = 0.5): Opening {
+export function clampOpening(b: Box, o: Opening): Opening {
   if (o.full) return o
   const f = faceAxes(o.face, b.w, b.h, b.l)
   const [w, h] = extent(o.profile)
-  const edge = margin + (b.radius ?? 0)
+  const edge = 0.5 + (b.radius ?? 0)
   const lim = (half: number, size: number, x: number) => {
+    const flush = half - size / 2
+    if (flush > 0 && Math.abs(Math.abs(x) - flush) < 1e-3) return x
     const m = half - size / 2 - edge
     return m <= 0 ? 0 : Math.max(-m, Math.min(m, x))
   }

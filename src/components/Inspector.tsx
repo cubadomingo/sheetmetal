@@ -638,20 +638,20 @@ function MountSpot({ mount }: { mount: NonNullable<Props['mount']> }) {
         <Dim label={`Center from ${lay.acrossFrom}`} value={lay.across} onChange={(v) => mount.onMove(v, lay.up)} />
         <Dim label={`Center from ${lay.upFrom}`} value={lay.up} onChange={(v) => mount.onMove(lay.across, v)} />
       </div>
-      <p className="hint">Or press M (Move) and click this box to slide it along the face: it catches flush with the edges and on center. The blue numbers on the box are the gaps from its edges.</p>
+      <p className="hint">It's merged into the piece: one click on it picks the whole piece, a double-click opens it here. The blue numbers on the box are the gaps from its edges.</p>
       <Choice<'open' | 'closed'>
         label="Between the two boxes"
         value={mount.joint.blank ? 'closed' : 'open'}
         options={[
-          ['open', 'Open through'],
-          ['closed', 'Closed off'],
+          ['open', 'Air flows through'],
+          ['closed', 'Closed: no air'],
         ]}
         onChange={(v) => mount.onJoint(v === 'closed')}
       />
       <p className="hint">
         {mount.joint.blank
-          ? `Closed off: no hole in the box below, and this box is closed where it joins.`
-          : `Open through: a ${profileText(mount.hole.profile)} hole is cut in the box below and this box is open where it joins, so air passes.`}
+          ? `Closed: there's metal between the two boxes, so no air goes from one to the other.`
+          : `Air flows through: the wall between the two boxes is cut out (${profileText(mount.hole.profile)}), so it's all one open duct.`}
       </p>
       <label className="check">
         <input type="checkbox" checked={!!mount.hole.field} onChange={(e) => mount.onField(e.target.checked)} />
