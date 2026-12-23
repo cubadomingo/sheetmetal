@@ -31,3 +31,23 @@ alter table sheetmetal_designs enable row level security;
 revoke all on sheetmetal_designs from anon;
 grant select, insert, update, delete on sheetmetal_designs to authenticated;
 create policy sheetmetal_designs_team on sheetmetal_designs for all to authenticated using (true) with check (true);
+
+-- Projects: a job (name, address, notes) holding any number of designs.
+create table sheetmetal_projects (
+  id          text primary key check (length(id) between 1 and 64),
+  name        text not null,
+  address     text not null default '',
+  data        jsonb not null,
+  created_by  uuid references auth.users(id) on delete set null default auth.uid(),
+  updated_by  uuid references auth.users(id) on delete set null default auth.uid(),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create trigger sheetmetal_projects_stamp before update on sheetmetal_projects for each row execute function sheetmetal_designs_stamp();
+alter table sheetmetal_projects enable row level security;
+revoke all on sheetmetal_projects from anon;
+grant select, insert, update, delete on sheetmetal_projects to authenticated;
+create policy sheetmetal_projects_team on sheetmetal_projects for all to authenticated using (true) with check (true);
+
+alter table sheetmetal_designs add column project_id text;
+create index sheetmetal_designs_project_idx on sheetmetal_designs (project_id);

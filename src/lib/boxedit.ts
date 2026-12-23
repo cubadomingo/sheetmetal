@@ -99,6 +99,9 @@ export function stretchBox(b: Box, face: Face, size: number): { box: Box; shift:
 
 /** Snap to 1/4". */
 export const snap = (x: number, step = 0.25) => Math.round(x / step) * step
+
+/** While dragging a hole, it catches on the face's center line when it gets close (about 3% of the face). */
+export const catchCenter = (x: number, faceSize: number) => (Math.abs(x) <= Math.max(0.5, faceSize * 0.03) ? 0 : x)
 const round4 = (x: number) => Math.round(x * 10000) / 10000
 
 /** Whether a point (box axes) is on one of the walls a custom shape cut at an angle or set in. */

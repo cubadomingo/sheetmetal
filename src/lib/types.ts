@@ -115,9 +115,21 @@ export interface Design {
   version: 1
   id: string
   name: string
-  /** Free text: job name or address, shown on the shop sheet. */
+  /** Free text: job name or address, shown on the shop sheet (a project's name and address win). */
   job: string
+  /** The project this design belongs to; missing = not in a project. */
+  projectId?: string
   pieces: Piece[]
+  updatedAt: string
+}
+
+/** A job: any number of designs live in it. */
+export interface Project {
+  version: 1
+  id: string
+  name: string
+  address: string
+  notes: string
   updatedAt: string
 }
 

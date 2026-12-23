@@ -3,7 +3,7 @@
 // (schema: supabase/sheetmetal_designs.sql). Without them the app keeps everything in this browser.
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
-import type { Design } from './types'
+import type { Design, Project } from './types'
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
@@ -14,6 +14,7 @@ const client: SupabaseClient | null = url && key ? createClient(url, key, { auth
 
 export const cloudEnabled = client !== null
 const TABLE = 'sheetmetal_designs'
+const PROJECTS = 'sheetmetal_projects'
 
 /** The signed-in session: undefined while loading, null when signed out. */
 export function useSession(): Session | null | undefined {
@@ -64,7 +65,7 @@ export async function listDesigns(): Promise<Design[]> {
 }
 
 export async function pushDesign(d: Design) {
-  const { error } = await need().from(TABLE).upsert({ id: d.id, name: d.name, job: d.job, data: d })
+  const { error } = await need().from(TABLE).upsert({ id: d.id, name: d.name, job: d.job, project_id: d.projectId ?? null, data: d })
   if (error) throw error
 }
 
@@ -73,13 +74,29 @@ export async function removeDesign(id: string) {
   if (error) throw error
 }
 
+export async function listProjects(): Promise<Project[]> {
+  const { data, error } = await need().from(PROJECTS).select('data').order('updated_at', { ascending: false })
+  if (error) throw error
+  return (data ?? []).map((r) => r.data as Project).filter((p) => p && p.version === 1 && p.id)
+}
+
+export async function pushProject(p: Project) {
+  const { error } = await need().from(PROJECTS).upsert({ id: p.id, name: p.name, address: p.address, data: p })
+  if (error) throw error
+}
+
+export async function removeProject(id: string) {
+  const { error } = await need().from(PROJECTS).delete().eq('id', id)
+  if (error) throw error
+}
+
 /**
- * Merge this browser's designs with the online ones. Newer wins by updatedAt; returns what to upload
+ * Merge this browser's designs (or projects) with the online ones. Newer wins by updatedAt; returns what to upload
  * (only here, or changed here since) and the merged list, newest first.
  */
-export function mergeDesigns(local: Design[], online: Design[]): { upload: Design[]; merged: Design[] } {
+export function mergeDesigns<T extends { id: string; updatedAt: string }>(local: T[], online: T[]): { upload: T[]; merged: T[] } {
   const byId = new Map(online.map((d) => [d.id, d]))
-  const upload: Design[] = []
+  const upload: T[] = []
   for (const d of local) {
     const o = byId.get(d.id)
     if (!o || d.updatedAt > o.updatedAt) {

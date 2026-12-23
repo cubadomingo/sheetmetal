@@ -5,6 +5,7 @@ import {
   newBoot,
   newCap,
   newDesign,
+  uid,
   newElbow,
   newPlenum,
   newSlotPlenum,
@@ -22,9 +23,10 @@ import {
 } from './lib/defaults'
 import { boxMatrix, clampOpening, fromLayout, reshapeBox } from './lib/boxedit'
 import { isValid, outlineOf, simplify } from './lib/outline'
-import { cacheDesign, contentKey, deleteDesign, download, exportFile, importFile, loadCurrent, loadDesigns, loadSettings, safeName, saveDesign, saveSettings } from './lib/storage'
-import { cloudEnabled, listDesigns, mergeDesigns, pushDesign, removeDesign, signIn, signOut, takeSignInError, useSession } from './lib/cloud'
-import type { Box, Design, Face, Piece, Profile, Settings } from './lib/types'
+import { cacheDesign, contentKey, deleteDesign, deleteProject, download, exportFile, importFile, loadCurrent, loadDesigns, loadProjects, loadSettings, safeName, saveDesign, saveProject, saveSettings } from './lib/storage'
+import { cloudEnabled, listDesigns, listProjects, mergeDesigns, pushDesign, pushProject, removeDesign, removeProject, signIn, signOut, takeSignInError, useSession } from './lib/cloud'
+import { ProjectPage, ProjectsPage } from './components/Projects'
+import type { Box, Design, Face, Piece, Profile, Project, Settings } from './lib/types'
 
 import { Inspector } from './components/Inspector'
 import { ShopSheet } from './components/ShopSheet'
@@ -111,6 +113,16 @@ function ToolIcon({ id }: { id: Tool }) {
 /** Typing a number while a tool is going: these keys go to the measurement box. */
 const TYPED = /^[0-9.,/'"xX\- ]$/
 
+/** Pages live in the address hash: #/projects, #/projects/<id>; no hash = the drawing. */
+type Route = { page: 'editor' } | { page: 'projects' } | { page: 'project'; id: string }
+function readRoute(): Route {
+  const h = location.hash.replace(/^#\/?/, '')
+  if (h === 'projects') return { page: 'projects' }
+  const m = /^projects\/([\w-]+)$/.exec(h)
+  return m ? { page: 'project', id: m[1] } : { page: 'editor' }
+}
+const byNewest = <T extends { updatedAt: string }>(l: T[]) => [...l].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+
 export default function App() {
   const [design, setDesign] = useState<Design>(() => loadCurrent())
   const [past, setPast] = useState<Design[]>([])
@@ -152,6 +164,26 @@ export default function App() {
   const session = useSession()
   const userId = session?.user.id ?? null
   const [online, setOnline] = useState<Design[] | null>(null)
+  const [onlineProjects, setOnlineProjects] = useState<Project[] | null>(null)
+  const [, setTick] = useState(0)
+  const rerender = () => setTick((t) => t + 1)
+  const [route, setRoute] = useState<Route>(readRoute)
+  const onPage = useRef(route.page !== 'editor')
+  useEffect(() => {
+    onPage.current = route.page !== 'editor'
+  }, [route])
+  useEffect(() => {
+    const on = () => setRoute(readRoute())
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  }, [])
+  const go = (r: Route) => {
+    if (r.page === 'editor') {
+      history.pushState(null, '', location.pathname + location.search)
+      setRoute(r)
+      setTimeout(() => api.current?.fit(), 50)
+    } else location.hash = r.page === 'projects' ? '/projects' : `/projects/${r.id}`
+  }
   const [cloudState, setCloudState] = useState<'saving' | 'saved' | 'error'>('saved')
   const lastSaved = useRef(contentKey(design))
   const designRef = useRef(design)
@@ -198,6 +230,10 @@ export default function App() {
     ;(async () => {
       try {
         setCloudState('saving')
+        const pm = mergeDesigns(Object.values(loadProjects()), await listProjects())
+        for (const p of pm.upload) await pushProject(p)
+        pm.merged.forEach(saveProject)
+        if (live) setOnlineProjects(pm.merged)
         const { upload: up, merged } = mergeDesigns(Object.values(loadDesigns()), await listDesigns())
         for (const d of up) await pushDesign(d)
         merged.forEach(cacheDesign)
@@ -224,6 +260,13 @@ export default function App() {
 
   const refreshOnline = () => {
     if (!userId) return
+    listProjects().then((l) => {
+      l.forEach((p) => {
+        const here = loadProjects()[p.id]
+        if (!here || p.updatedAt > here.updatedAt) saveProject(p)
+      })
+      setOnlineProjects(mergeDesigns(Object.values(loadProjects()), l).merged)
+    }, () => setCloudState('error'))
     listDesigns().then((l) => {
       l.forEach((d) => {
         const here = loadDesigns()[d.id]
@@ -447,7 +490,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
-      if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return
+      if (onPage.current || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return
       const stop = () => {
         e.preventDefault()
         e.stopImmediatePropagation()
@@ -492,7 +535,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
-      if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return
+      if (onPage.current || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault()
         if (e.shiftKey) redo()
@@ -554,12 +597,140 @@ export default function App() {
   const selPl = selected ? placed.get(selected) : undefined
   const targetPort = target ? portOf(placed.get(target.pieceId), target.port) : undefined
   const mismatches = [...placed.values()].filter((p) => p.mismatch).length
-  const designs = (userId && online) || Object.values(loadDesigns()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const designs = (userId && online) || byNewest(Object.values(loadDesigns()))
+  const projects = (userId && onlineProjects) || byNewest(Object.values(loadProjects()))
+  const project = design.projectId ? projects.find((p) => p.id === design.projectId) : undefined
+
+  // ---- projects: saved like designs (this browser now, online when signed in)
+  const projectTimers = useRef(new Map<string, number>())
+  const keepProject = (p: Project, now = false) => {
+    saveProject(p)
+    setOnlineProjects((l) => (l ? byNewest([p, ...l.filter((x) => x.id !== p.id)]) : l))
+    rerender()
+    if (!userId) return
+    clearTimeout(projectTimers.current.get(p.id))
+    const send = () =>
+      pushProject(p).then(
+        () => setCloudState('saved'),
+        () => setCloudState('error'),
+      )
+    if (now) send()
+    else projectTimers.current.set(p.id, window.setTimeout(send, 600))
+  }
+  const updateProject = (p: Project) => keepProject({ ...p, updatedAt: new Date().toISOString() })
+  const newProject = () => {
+    const p: Project = { version: 1, id: uid(), name: '', address: '', notes: '', updatedAt: new Date().toISOString() }
+    keepProject(p, true)
+    go({ page: 'project', id: p.id })
+  }
+  /** Save a design that isn't the open one (duplicate, move). */
+  const keepOther = (d: Design) => {
+    const stamped = { ...d, updatedAt: new Date().toISOString() }
+    cacheDesign(stamped)
+    setOnline((l) => (l ? byNewest([stamped, ...l.filter((x) => x.id !== d.id)]) : l))
+    rerender()
+    if (userId) upload(stamped)
+  }
+  const openDesign = (d: Design) => {
+    if (d.id !== design.id) switchTo(d)
+    go({ page: 'editor' })
+  }
+  const moveDesign = (d: Design, projectId: string | undefined) => {
+    if (d.id === design.id) setDesign({ ...design, projectId })
+    else keepOther({ ...d, projectId })
+  }
+  const dropDesign = async (d: Design) => {
+    if (userId) await removeDesign(d.id)
+    deleteDesign(d.id)
+    setOnline((l) => l?.filter((x) => x.id !== d.id) ?? l)
+    if (d.id === design.id) {
+      // open another one without saving the deleted one back
+      const next = byNewest(Object.values(loadDesigns()))[0] ?? exampleDesign()
+      lastSaved.current = contentKey(next)
+      setDesign(next)
+      setPast([])
+      setFuture([])
+    }
+    rerender()
+  }
+  const deleteOneDesign = (d: Design) => {
+    if (!confirm(`Delete "${d.name}"?${userId ? ' It goes for everyone signed in, on every device.' : ''}`)) return
+    dropDesign(d).catch((e: Error) => alert(`Couldn't delete it: ${e.message}`))
+  }
+  const deleteWholeProject = async (p: Project) => {
+    const inIt = designs.filter((d) => d.projectId === p.id)
+    if (!confirm(`Delete "${p.name}" and its ${inIt.length} ${inIt.length === 1 ? 'design' : 'designs'}?${userId ? ' It goes for everyone signed in.' : ''}`)) return
+    try {
+      for (const d of inIt) await dropDesign(d)
+      if (userId) await removeProject(p.id)
+      deleteProject(p.id)
+      setOnlineProjects((l) => l?.filter((x) => x.id !== p.id) ?? l)
+      go({ page: 'projects' })
+    } catch (e) {
+      alert(`Couldn't delete it: ${(e as Error).message}`)
+    }
+  }
+
+  const cloudStatus = cloudEnabled ? (
+    session ? (
+      <span className={`cloud ${cloudState}`} title={session.user.email}>
+        {cloudState === 'saving' ? 'Saving…' : cloudState === 'saved' ? 'Saved online' : 'Not saved online'}
+      </span>
+    ) : session === null ? (
+      <button onClick={() => signIn().catch((e: Error) => alert(e.message))} title="Sign in with Google to keep your designs online">
+        Sign in
+      </button>
+    ) : null
+  ) : null
+
+  if (route.page === 'projects')
+    return (
+      <ProjectsPage
+        projects={projects}
+        designs={designs}
+        status={cloudStatus}
+        onOpenProject={(id) => go({ page: 'project', id })}
+        onNewProject={newProject}
+        onOpenDesign={openDesign}
+        onBack={() => go({ page: 'editor' })}
+      />
+    )
+  if (route.page === 'project') {
+    const p = projects.find((x) => x.id === route.id)
+    if (!p)
+      return (
+        <div className="page">
+          <main className="page-body">
+            <p className="hint">{userId === null || online ? "This project isn't here. It may have been deleted." : 'Loading…'}</p>
+            <button onClick={() => go({ page: 'projects' })}>All projects</button>
+          </main>
+        </div>
+      )
+    return (
+      <ProjectPage
+        project={p}
+        projects={projects}
+        designs={designs.map((d) => (d.id === design.id ? design : d))}
+        status={cloudStatus}
+        onChange={updateProject}
+        onDelete={() => deleteWholeProject(p)}
+        onAllProjects={() => go({ page: 'projects' })}
+        onOpenDesign={openDesign}
+        onNewDesign={() => {
+          switchTo({ ...newDesign(), projectId: p.id })
+          go({ page: 'editor' })
+        }}
+        onDuplicate={(d) => keepOther({ ...structuredClone(d), id: uid(), name: `${d.name} copy` })}
+        onDeleteDesign={deleteOneDesign}
+        onMoveDesign={moveDesign}
+      />
+    )
+  }
 
   if (mode === 'shop')
     return (
       <ShopSheet
-        design={design}
+        design={project ? { ...design, job: [project.name, project.address].filter(Boolean).join(' · ') } : design}
         placed={placed}
         settings={settings}
         snapshot={snapshot}
@@ -575,8 +746,16 @@ export default function App() {
     <div className="app">
       <header className="top">
         <div className="brand">Sheet Metal Designer</div>
+        <button onClick={() => go({ page: 'projects' })} title="All projects">
+          Projects
+        </button>
+        {project && (
+          <button className="crumb" onClick={() => go({ page: 'project', id: project.id })} title="Open this project's page">
+            {project.name || 'Untitled project'} ›
+          </button>
+        )}
         <input className="name" value={design.name} onChange={(e) => setDesign({ ...design, name: e.target.value })} aria-label="Design name" />
-        <input className="job" placeholder="Job / address (optional)" value={design.job} onChange={(e) => setDesign({ ...design, job: e.target.value })} />
+        {!project && <input className="job" placeholder="Job / address (optional)" value={design.job} onChange={(e) => setDesign({ ...design, job: e.target.value })} />}
         <div className="spacer" />
         <button onClick={undo} disabled={!past.length} title="Undo (Ctrl+Z)">
           Undo
@@ -650,16 +829,7 @@ export default function App() {
             </div>
           )}
         </div>
-        {cloudEnabled &&
-          (session ? (
-            <span className={`cloud ${cloudState}`} title={session.user.email}>
-              {cloudState === 'saving' ? 'Saving…' : cloudState === 'saved' ? 'Saved online' : 'Not saved online'}
-            </span>
-          ) : session === null ? (
-            <button onClick={() => signIn().catch((e: Error) => alert(e.message))} title="Sign in with Google to keep your designs online">
-              Sign in
-            </button>
-          ) : null)}
+        {cloudStatus}
         <button onClick={() => download(`${safeName(design.name)}.png`, api.current?.capture() ?? '')}>Export image</button>
         <button className="primary" onClick={openShop} disabled={!design.pieces.length}>
           Shop sheet
@@ -921,7 +1091,7 @@ export default function App() {
                 <strong>Select</strong> (Space): click a piece to set faces open or closed, gauge, notes. Drag a hole to slide it.
               </li>
             </ol>
-            <p className="hint">Drag to turn the view (even while drawing), right-drag to pan, scroll to zoom. Esc stops. Ctrl+Z undoes. Designs save in this browser.</p>
+            <p className="hint">Drag to turn the piece: grab it and it turns on that spot (works while drawing too), right-drag or Shift+drag to pan, scroll to zoom toward the mouse. Esc stops. Ctrl+Z undoes. Designs save in this browser.</p>
           </div>
         )}
       </aside>

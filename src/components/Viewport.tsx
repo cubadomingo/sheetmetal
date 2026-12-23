@@ -1,11 +1,10 @@
-import { Grid, OrbitControls } from '@react-three/drei'
+import { CameraControls, CameraControlsImpl, Grid } from '@react-three/drei'
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import type { OrbitControls as OrbitImpl } from 'three/examples/jsm/controls/OrbitControls.js'
 import { bounds, mergedBuilt, openPorts, shopPieces, type Placed, type Target } from '../lib/assembly'
-import { boxMatrix, clampOpening, faceAt, layout, onCutWall, reshapeBox, snap } from '../lib/boxedit'
+import { boxMatrix, catchCenter, clampOpening, edgeGaps, faceAt, onCutWall, reshapeBox, snap } from '../lib/boxedit'
 import { isValid, outlineOf, wallNormal, walls, wallSize, type Pt2 } from '../lib/outline'
 import { extensionSize, profileText } from '../lib/defaults'
 import { pieceLines } from '../lib/drawing'
@@ -176,7 +175,7 @@ function DimLine({ a, b, dir, off, text, color = '#1f2328' }: { a: THREE.Vector3
   return (
     <>
       <Lines pts={pts} color={color} />
-      <Label text={text} position={mid} bg="#ffffffee" fg={color} size={0.03} />
+      <Label text={text} position={mid} bg="#eef1f4ee" fg={color} size={0.022} world={1.6} cad />
     </>
   )
 }
@@ -204,11 +203,11 @@ function PortMarker({ world, port, active, onClick }: { world: THREE.Matrix4; po
 const dragEnded = { t: 0 }
 const justDragged = () => performance.now() - dragEnded.t < 250
 
-/** Pointer drag on a mesh: OrbitControls are paused while it lasts. */
+/** Pointer drag on a mesh: the camera controls are paused while it lasts. */
 function useDrag(onStart: (e: ThreeEvent<PointerEvent>) => void, onMove: (ray: THREE.Ray) => void, onEnd: (moved: boolean) => void) {
   const get = useThree((s) => s.get)
   const pause = (on: boolean) => {
-    const c = get().controls as unknown as OrbitImpl | null
+    const c = get().controls as unknown as CameraControlsImpl | null
     if (c) c.enabled = !on
   }
   const st = useRef<{ id: number; moved: boolean } | null>(null)
@@ -271,7 +270,7 @@ function MovableMount(props: React.ComponentProps<typeof PieceMesh> & { host: Pl
       if (!s || !hole) return
       const uv = uvOf(ray, s.plane)
       if (!uv) return
-      const moved = clampOpening(parent, { ...hole, u: snap(uv[0] + s.du), v: snap(uv[1] + s.dv) })
+      const moved = clampOpening(parent, { ...hole, u: catchCenter(snap(uv[0] + s.du), f!.du), v: catchCenter(snap(uv[1] + s.dv), f!.dv) })
       const next = { ...parent, openings: parent.openings.map((o) => (o.id === hole.id ? moved : o)) }
       last.current = next
       onEditBox(parent.id, next, false)
@@ -487,7 +486,7 @@ function OpeningPad({
       if (!s) return
       const uv = uvOf(ray, s.plane)
       if (!uv) return
-      const moved = clampOpening(b, { ...o, u: snap(uv[0] + s.du), v: snap(uv[1] + s.dv) })
+      const moved = clampOpening(b, { ...o, u: catchCenter(snap(uv[0] + s.du), f.du), v: catchCenter(snap(uv[1] + s.dv), f.dv) })
       const next = { ...b, openings: b.openings.map((x) => (x.id === o.id ? moved : x)) }
       last.current = next
       onEdit(next, false)
@@ -625,22 +624,35 @@ function OpeningDims({ pl, openingId, sizeTag = true }: { pl: Placed; openingId:
   const f = faceAxes(o.face, b.w, b.h, b.l)
   const lift = f.n.clone().multiplyScalar(0.2)
   const at = (u: number, v: number) => f.center.clone().addScaledVector(f.u, u).addScaledVector(f.v, v).add(lift).applyMatrix4(M)
-  const c = at(o.u, o.v)
-  const e1 = at(-f.du / 2, o.v)
-  const e2 = at(o.u, -f.dv / 2)
-  const lay = layout(b, o)
+  const g = edgeGaps(b, o)
+  const [hw, hh] = [g.w / 2, g.h / 2]
   const k = Math.min(3, Math.max(1, Math.min(f.du, f.dv) * 0.08))
   const cross = [at(o.u - k, o.v), at(o.u + k, o.v), at(o.u, o.v - k), at(o.u, o.v + k)]
+  // CAD-style: from each edge of the face to the hole, on the hole's center lines; a centered pair reads green
+  const dims = [
+    { a: at(-f.du / 2, o.v), b: at(o.u - hw, o.v), len: g.start, tick: f.v, even: g.centeredAcross },
+    { a: at(o.u + hw, o.v), b: at(f.du / 2, o.v), len: g.end, tick: f.v, even: g.centeredAcross },
+    { a: at(o.u, -f.dv / 2), b: at(o.u, o.v - hh), len: g.low, tick: f.u, even: g.centeredUp },
+    { a: at(o.u, o.v + hh), b: at(o.u, f.dv / 2), len: g.high, tick: f.u, even: g.centeredUp },
+  ].filter((d) => d.len > 0.01)
+  const t = Math.min(0.8, Math.max(0.3, Math.min(f.du, f.dv) * 0.025))
+  const ticks = dims.flatMap((d) => {
+    const dir = d.tick.clone().transformDirection(M).multiplyScalar(t)
+    return [d.a.clone().add(dir), d.a.clone().sub(dir), d.b.clone().add(dir), d.b.clone().sub(dir)]
+  })
   return (
     <>
-      <Lines pts={[e1, c, e2, c, ...cross]} color={BLUE} onTop />
-      <Label text={`${fmtIn(lay.across)} from ${lay.acrossFrom} to center`} position={e1.clone().add(c).multiplyScalar(0.5)} bg="#ffffffee" fg={BLUE} size={0.026} />
-      <Label text={`${fmtIn(lay.up)} from ${lay.upFrom} to center`} position={e2.clone().add(c).multiplyScalar(0.5)} bg="#ffffffee" fg={BLUE} size={0.026} />
+      <Lines pts={[...dims.flatMap((d) => [d.a, d.b]), ...ticks, ...cross]} color={BLUE} onTop />
+      {dims.map((d, i) => (
+        <Label key={i} text={fmtIn(d.len)} position={d.a.clone().add(d.b).multiplyScalar(0.5)} bg={d.even ? '#e3f6ea' : '#ffffff'} fg={d.even ? '#167a3e' : BLUE} size={0.02} world={1.3} cad />
+      ))}
       {sizeTag && <Label
         text={profileText(o.profile)}
         position={at(o.u + (o.profile.shape === 'round' ? o.profile.d : o.profile.w) / 2 + 2, o.v + (o.profile.shape === 'round' ? o.profile.d : o.profile.h) / 2 + 2).addScaledVector(f.n.clone().transformDirection(M), o.collar)}
         bg={BLUE}
-        size={0.03}
+        size={0.022}
+        world={1.4}
+        cad
       />}
     </>
   )
@@ -712,6 +724,37 @@ function Ghost({ pl, face, u, v, placing }: { pl: Placed; face: Face; u: number;
   )
 }
 
+/**
+ * The view turns like you're turning the metal: drag on a piece and it pivots on that spot; drag on empty
+ * space and it pivots on the middle of the design. Scroll zooms toward the pointer. Shift or Ctrl + drag,
+ * or right-drag, pans.
+ */
+function OrbitAtCursor({ placed }: { placed: Map<string, Placed> }) {
+  const { gl, camera, scene, controls, raycaster } = useThree()
+  useEffect(() => {
+    const ctl = controls as unknown as CameraControlsImpl | null
+    if (!ctl) return
+    const el = gl.domElement
+    const { ROTATE, TRUCK } = CameraControlsImpl.ACTION
+    const onDown = (e: PointerEvent) => {
+      const pan = e.shiftKey || e.ctrlKey || e.metaKey
+      ctl.mouseButtons.left = pan ? TRUCK : ROTATE
+      ctl.mouseButtons.middle = pan ? TRUCK : ROTATE
+      if (pan || e.button === 2) return
+      const r = el.getBoundingClientRect()
+      const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
+      raycaster.setFromCamera(ndc, camera)
+      const hit = raycaster.intersectObjects(scene.children, true).find((h) => (h.object as THREE.Mesh).isMesh && h.object.visible && !h.object.userData.noOrbit)
+      const b = bounds(placed)
+      const p = hit?.point ?? (b.isEmpty() ? null : b.getCenter(new THREE.Vector3()))
+      if (p) ctl.setOrbitPoint(p.x, p.y, p.z)
+    }
+    el.addEventListener('pointerdown', onDown, { capture: true })
+    return () => el.removeEventListener('pointerdown', onDown, { capture: true })
+  }, [gl, camera, scene, controls, raycaster, placed])
+  return null
+}
+
 function Rig({ placed, apiRef }: { placed: Map<string, Placed>; apiRef: React.MutableRefObject<ViewportApi | null> }) {
   const { camera, gl, controls, scene } = useThree()
   const placedRef = useRef(placed)
@@ -734,11 +777,10 @@ function Rig({ placed, apiRef }: { placed: Map<string, Placed>; apiRef: React.Mu
       camera.near = dist / 100
       camera.far = dist * 20
       camera.updateProjectionMatrix()
-      const ctl = controls as unknown as OrbitImpl | null
-      if (ctl) {
-        ctl.target.copy(c)
-        ctl.update()
-      } else camera.lookAt(c)
+      const ctl = controls as unknown as CameraControlsImpl | null
+      const at = c.clone().addScaledVector(dirNow, dist * 0.95 * room)
+      if (ctl) ctl.setLookAt(at.x, at.y, at.z, c.x, c.y, c.z, false)
+      else camera.lookAt(c)
     }
     apiRef.current = {
       fit,
@@ -859,6 +901,7 @@ export function Viewport(props: Props) {
       <directionalLight position={[-80, 40, -60]} intensity={0.6} />
       {!present && (
         <Grid
+          userData={{ noOrbit: true }}
           position={[0, floor, 0]}
           cellSize={6}
           sectionSize={24}
@@ -977,7 +1020,8 @@ export function Viewport(props: Props) {
       {drawing && !present && (
         <ToolLayer key={tool} tool={tool} design={design} placed={placed} floorY={floorY} onDesign={onDesign} onSelect={(id) => onSelect(id)} onStatus={onStatus} onHooks={onHooks} />
       )}
-      <OrbitControls makeDefault enableDamping={false} />
+      <CameraControls makeDefault smoothTime={0.08} draggingSmoothTime={0.02} dollyToCursor infinityDolly minDistance={4} maxPolarAngle={Math.PI * 0.6} />
+      <OrbitAtCursor placed={placed} />
       <Rig placed={placed} apiRef={apiRef} />
     </Canvas>
   )

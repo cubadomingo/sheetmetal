@@ -464,7 +464,15 @@ function BoxFields({
                         onChange={(v) => setOpening(o.id, (x) => ({ ...x, ...fromLayout(p, x.face, lay.across, v) }))}
                       />
                     </div>
-                    <p className="hint">Or drag it on the box.</p>
+                    <div className="row2">
+                      <button disabled={Math.abs(o.u) < 1e-6} onClick={() => setOpening(o.id, (x) => ({ ...x, ...fromLayout(p, x.face, lay.across - x.u, lay.up) }))}>
+                        {Math.abs(o.u) < 1e-6 ? '✓ Centered' : 'Center it'}
+                      </button>
+                      <button disabled={Math.abs(o.v) < 1e-6} onClick={() => setOpening(o.id, (x) => ({ ...x, ...fromLayout(p, x.face, lay.across, lay.up - x.v) }))}>
+                        {Math.abs(o.v) < 1e-6 ? '✓ Centered' : 'Center it'}
+                      </button>
+                    </div>
+                    <p className="hint">Or drag it on the box: it catches on the center line.</p>
                   </>
                 )}
                 {!joined.includes(o.id) && <Dim label="Collar" value={o.collar} min={0} onChange={(v) => setOpening(o.id, (x) => ({ ...x, collar: v }))} />}

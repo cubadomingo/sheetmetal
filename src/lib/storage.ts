@@ -1,10 +1,11 @@
 // This browser's copy (localStorage) and design files. Online saving, when set up, is in cloud.ts.
 import { exampleDesign } from './defaults'
-import type { Design, Settings } from './types'
+import type { Design, Project, Settings } from './types'
 
 const DESIGNS = 'sheetmetal.v1.designs'
 const CURRENT = 'sheetmetal.v1.current'
 const SETTINGS = 'sheetmetal.v1.settings'
+const PROJECTS = 'sheetmetal.v1.projects'
 
 function read<T>(k: string, fallback: T): T {
   try {
@@ -34,7 +35,23 @@ export function cacheDesign(d: Design) {
 }
 
 /** What a design holds, without its save time: equal keys mean nothing changed. */
-export const contentKey = (d: Design) => JSON.stringify([d.id, d.name, d.job, d.pieces])
+export const contentKey = (d: Design) => JSON.stringify([d.id, d.name, d.job, d.projectId ?? null, d.pieces])
+
+export function loadProjects(): Record<string, Project> {
+  return read<Record<string, Project>>(PROJECTS, {})
+}
+
+export function saveProject(p: Project) {
+  const all = loadProjects()
+  all[p.id] = p
+  localStorage.setItem(PROJECTS, JSON.stringify(all))
+}
+
+export function deleteProject(id: string) {
+  const all = loadProjects()
+  delete all[id]
+  localStorage.setItem(PROJECTS, JSON.stringify(all))
+}
 
 export function deleteDesign(id: string) {
   const all = loadDesigns()
