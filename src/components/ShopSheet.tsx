@@ -734,7 +734,7 @@ function FlangeSvg({ p, lang }: { p: Straight; lang: Lang }) {
         </g>
       </svg>
       <figcaption>
-        <strong>{es ? `Pestaña: ${fmtIn(f)} alrededor` : `Flange: ${fmtIn(f)} all around`}</strong>
+        <strong>{es ? `Pestaña (flange): ${fmtIn(f)} alrededor` : `Flange: ${fmtIn(f)} all around`}</strong>
         <span>
           {es
             ? `Doblada hacia afuera a 90° en un extremo del cuello de ${profileText(pr, lang)}. Se atornilla a la caja en obra.`
