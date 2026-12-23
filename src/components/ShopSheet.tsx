@@ -784,15 +784,50 @@ function PieceCard({ group, lang }: { group: Placed[]; lang: Lang }) {
   )
 }
 
+/**
+ * A piece with field cuts: drawn whole with its sizes (as installed, holes and
+ * all), then each cut on it.
+ */
+function FieldPiece({ group, cuts, placed, markOf, lang }: { group: Placed[]; cuts: FieldCut[]; placed: Map<string, Placed>; markOf: (id: string) => number | undefined; lang: Lang }) {
+  const pl = group[0]
+  const iso = useMemo(() => {
+    const joints = new Set<string>()
+    for (const k of group.slice(1)) if (k.piece.kind === 'box' && k.piece.parentId === pl.piece.id) joints.add(k.piece.parentPort)
+    return isoView(pl.piece, mergedBuilt(group), partBoxes(group, lang), lang, joints)
+  }, [group, pl, lang])
+  const W = words(lang)
+  return (
+    <article className="card">
+      <header>
+        <span className="mark big">{markOf(pl.piece.id)}</span>
+        <div>
+          <h3>{title(pl.piece, lang)}</h3>
+          <p>{sizeText(pl.piece, lang)}</p>
+        </div>
+      </header>
+      <IsoSvg view={iso} open={W.open} />
+      {cuts.map((c) => (
+        <FieldCard key={c.opening.id} c={c} placed={placed} markOf={markOf} lang={lang} />
+      ))}
+    </article>
+  )
+}
+
 /** One field cut: the face drawn with the hole located from its edges, and what goes in it. */
 function FieldCard({ c, placed, markOf, lang }: { c: FieldCut; placed: Map<string, Placed>; markOf: (id: string) => number | undefined; lang: Lang }) {
   const W = words(lang)
   const o = c.opening
   const kid = c.loose[0] ? placed.get(c.loose[0]) : undefined
   const e = kid ? extensionOf(kid, placed.get(c.box.id)) : null
+  // a hole on a box merged into the piece: its faces and edges named the way the piece's are
+  const hostPl = placed.get(c.box.id)
+  const asPiece = hostPl && c.box.parentId ? extensionOf(hostPl, placed.get(c.box.parentId)) : null
+  const side = (f: Face) => (asPiece ? asPiece.side(f) : f)
+  const gaps = edgeGaps(c.box, o)
+  const g = { ...gaps, startSide: side(gaps.startSide), endSide: side(gaps.endSide), lowSide: side(gaps.lowSide), highSide: side(gaps.highSide) }
   const p: Placement = e
     ? { id: o.id, g: e.gaps, name: `${extensionTitle(e.face, lang, e.out).toLowerCase()} (${extensionSize(e, lang)})`, closed: e.closed, face: e.face, out: e.out, sink: e.sink, parentDepth: depthAlong(e.parent, e.face) }
-    : { id: o.id, g: edgeGaps(c.box, o), name: profileText(o.profile, lang), closed: false, face: o.face, out: o.collar, sink: 0, parentDepth: depthAlong(c.box, o.face), round: o.profile.shape === 'round', bend: c.by === 'flange' ? o.collar : undefined }
+    : { id: o.id, g, name: profileText(o.profile, lang), closed: false, face: side(o.face), out: o.collar, sink: 0, parentDepth: depthAlong(c.box, o.face), round: o.profile.shape === 'round', bend: c.by === 'flange' ? o.collar : undefined }
   const es = lang === 'es'
   // bent out of the box's own metal: the cut is smaller by the collar all around
   const cutSize =
@@ -811,18 +846,17 @@ function FieldCard({ c, placed, markOf, lang }: { c: FieldCut; placed: Map<strin
           ? `${W.centeredOnHole}, ${o.profile.shape === 'round' ? W.snipTabs : W.snipBend} ${fmtIn(o.collar)} ${es ? `${W.toMake} de ${profileText(o.profile, lang)}` : `${W.toMake.replace('the collar', `the ${profileText(o.profile, lang)} collar`)}`}.`
           : ''
   return (
-    <article className="card field-card">
+    <section className="field-cut">
       <header>
-        <span className="mark big">{markOf(c.box.id)}</span>
         <div>
           <h3>
-            {W.cutHole} {cutSize} · {faceName(o.face, lang).toLowerCase()}
+            {W.cutHole} {cutSize} · {faceName(side(o.face), lang).toLowerCase()}
           </h3>
           {then && <p>{then}</p>}
         </div>
       </header>
       <PlacementSvg p={p} lang={lang} />
-    </article>
+    </section>
   )
 }
 
@@ -842,6 +876,16 @@ export function ShopSheet({ kind, design, placed, settings, snapshot, onSettings
   for (const c of cuts) {
     for (const id of [...c.loose, ...(c.collar ? [c.collar] : [])]) fieldNotes.set(id, `${W.shipsLoose} ${W.forPiece} ${markOf(c.box.id)}`)
   }
+  // the field sheet: each piece with cuts, drawn whole as installed, its cuts under it
+  const fieldGroups = useMemo(() => {
+    const out: { group: Placed[]; cuts: FieldCut[] }[] = []
+    for (const g of shopPieces(placed)) {
+      const ids = new Set(g.map((x) => x.piece.id))
+      const mine = cuts.filter((c) => ids.has(c.box.id))
+      if (mine.length) out.push({ group: g, cuts: mine })
+    }
+    return out
+  }, [placed, cuts])
   const [now] = useState(() => new Date())
   // the PDF's file name
   useEffect(() => {
@@ -939,8 +983,8 @@ export function ShopSheet({ kind, design, placed, settings, snapshot, onSettings
           <section className="field-work">
             <h2>{W.fieldWork}</h2>
             <p>{cuts.length ? W.fieldNote : W.noFieldCuts}</p>
-            {cuts.map((c) => (
-              <FieldCard key={c.opening.id} c={c} placed={placed} markOf={markOf} lang={lang} />
+            {fieldGroups.map(({ group, cuts: mine }) => (
+              <FieldPiece key={group[0].piece.id} group={group} cuts={mine} placed={placed} markOf={markOf} lang={lang} />
             ))}
           </section>
         )}

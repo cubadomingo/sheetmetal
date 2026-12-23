@@ -1149,3 +1149,17 @@ button.pcard.pcard-main {
   background: var(--blue, #1d4f91);
   color: #fff;
 }
+
+.field-cut {
+  border-top: 1px dashed var(--line);
+  margin-top: 14px;
+  padding-top: 12px;
+}
+.field-cut h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.field-cut header p {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
