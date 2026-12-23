@@ -515,3 +515,101 @@ export function reach(parent: Box, toParent: THREE.Matrix4, kid: Box, kidAxes: T
   const inner = sign > 0 ? lo : -hi
   return { out: r16(outer - half), sink: r16(Math.max(0, half - inner)) }
 }
+
+export interface IsoRender {
+  /** triangles on paper: x, y and how near the eye (bigger = nearer), with their lit color */
+  tris: { pts: [number, number, number][]; rgb: [number, number, number] }[]
+  /** outline lines you can see */
+  segs: Seg[]
+  minX: number
+  maxX: number
+  minY: number
+  maxY: number
+}
+
+// light from above, a little to the front and left: top brightest, front next, right side darkest
+const LIGHT = new THREE.Vector3(-0.25, 1, 0.55).normalize()
+const METAL = [206, 211, 217]
+const shadeOf = (n: THREE.Vector3, inside: boolean): [number, number, number] => {
+  const k = (0.42 + 0.58 * Math.max(0, n.dot(LIGHT))) * (inside ? 0.62 : 1)
+  return METAL.map((v) => Math.round(Math.min(255, v * k))) as [number, number, number]
+}
+
+/**
+ * A shaded isometric picture of the whole design as installed: what the app's
+ * 3D view shows, for sheets made without a graphics card (the server's). Each
+ * triangle is lit flat; inside faces (seen through an opening) are darker. The
+ * caller paints them with a depth buffer, then the outline lines on top.
+ */
+export function isoRender(parts: { built: Built; world: THREE.Matrix4 }[]): IsoRender {
+  const pos: number[] = []
+  const sheet: number[] = []
+  parts.forEach((pl, k) => {
+    const g = pl.built.geometry.clone().applyMatrix4(pl.world)
+    const a = g.getAttribute('position').array
+    const s = g.getAttribute('sheet')
+    for (let i = 0; i < a.length; i++) pos.push(a[i])
+    for (let i = 0; i < a.length / 3; i++) sheet.push((s ? s.getX(i) : 0) + k * 10000)
+  })
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geometry.setAttribute('sheet', new THREE.Float32BufferAttribute(sheet, 1))
+  const built: Built = { geometry, ports: [], drawing: new THREE.Matrix4() }
+
+  const tris: IsoRender['tris'] = []
+  const p = geometry.getAttribute('position')
+  const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
+  for (let i = 0; i + 2 < p.count; i += 3) {
+    for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(p, i + k)
+    const n = new THREE.Vector3().subVectors(v[1], v[0]).cross(new THREE.Vector3().subVectors(v[2], v[0]))
+    if (n.lengthSq() < 1e-12) continue
+    n.normalize()
+    // metal is seen from both sides: a face turned away from the eye is its inside
+    const inside = n.dot(ISO_LOOK) < 0
+    if (inside) n.negate()
+    tris.push({ pts: v.map((q) => [q.dot(ISO_H), q.dot(ISO_V), q.dot(ISO_LOOK)] as [number, number, number]), rgb: shadeOf(n, inside) })
+  }
+
+  // the outline: the same visible lines the isometric drawing uses
+  const { g, verts, fixed, smooth } = edgesOf(built, false)
+  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))
+  mesh.updateMatrixWorld()
+  const ray = new THREE.Raycaster()
+  const seen = (pt: THREE.Vector3) => {
+    ray.set(pt.clone().addScaledVector(ISO_LOOK, 0.03), ISO_LOOK)
+    return ray.intersectObject(mesh, false).length === 0
+  }
+  const segs: Seg[] = []
+  const draw = (a: THREE.Vector3, b: THREE.Vector3) => {
+    const [x1, y1] = isoPt(a)
+    const [x2, y2] = isoPt(b)
+    const len = Math.hypot(x2 - x1, y2 - y1)
+    if (len < 1e-4) return
+    const n = Math.min(80, Math.max(2, Math.ceil(len / 0.75)))
+    let start = -1
+    for (let i = 0; i <= n; i++) {
+      const vis = i < n && seen(new THREE.Vector3().lerpVectors(a, b, (i + 0.5) / n))
+      if (vis && start < 0) start = i
+      if (!vis && start >= 0) {
+        segs.push([x1 + ((x2 - x1) * start) / n, y1 + ((y2 - y1) * start) / n, x1 + ((x2 - x1) * i) / n, y1 + ((y2 - y1) * i) / n])
+        start = -1
+      }
+    }
+  }
+  for (const e of fixed) draw(e.a, e.b)
+  const side = (n: THREE.Vector3) => Math.sign(Math.round(n.dot(ISO_LOOK) * 1e6))
+  for (const e of smooth) if (side(e.n1) !== side(e.n2)) draw(verts[e.a], verts[e.b])
+
+  let minX = Infinity
+  let maxX = -Infinity
+  let minY = Infinity
+  let maxY = -Infinity
+  for (const q of verts) {
+    const [x, y] = isoPt(q)
+    minX = Math.min(minX, x)
+    maxX = Math.max(maxX, x)
+    minY = Math.min(minY, y)
+    maxY = Math.max(maxY, y)
+  }
+  return { tris, segs, minX, maxX, minY, maxY }
+}

@@ -1,9 +1,11 @@
 // The shop and field sheets on the server: the same React sheet the app prints, rendered to static HTML,
-// and each drawing on it pulled out as its own SVG. No browser needed (the field sheet's 3D picture is the
-// only thing left out: that one needs WebGL).
+// and each drawing on it pulled out as its own SVG. No browser needed: the field sheet's 3D picture, which the
+// app takes from its WebGL view, is painted here instead (raster.ts).
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ShopSheet } from '../src/components/ShopSheet'
 import { place } from '../src/lib/assembly'
+import { isoRender } from '../src/lib/drawing'
+import { renderPng } from './raster'
 import type { Lang } from '../src/lib/i18n'
 import type { Design, Settings } from '../src/lib/types'
 import appCss from '../src/index.css?raw'
@@ -21,8 +23,10 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 /** The sheet's body, as the app draws it. */
 export function sheetMarkup(design: Design, kind: SheetKind, o: SheetOptions = {}): string {
   const settings: Settings = { company: o.company ?? '', phone: o.phone ?? '', lang: o.lang ?? 'en' }
+  const placed = place(design)
+  const snapshot = kind === 'field' && placed.size ? renderPng(isoRender([...placed.values()])) : null
   return renderToStaticMarkup(
-    <ShopSheet kind={kind} design={design} placed={place(design)} settings={settings} snapshot={null} onSettings={() => {}} onBack={() => {}} />,
+    <ShopSheet kind={kind} design={design} placed={placed} settings={settings} snapshot={snapshot} snapshotMarks={false} onSettings={() => {}} onBack={() => {}} />,
   )
 }
 

@@ -18,6 +18,8 @@ interface Props {
   placed: Map<string, Placed>
   settings: Settings
   snapshot: string | null
+  /** the picture has the piece marks on it (the app's does; the server's doesn't) */
+  snapshotMarks?: boolean
   onSettings: (s: Settings) => void
   onBack: () => void
 }
@@ -941,7 +943,7 @@ function FieldCard({ c, placed, markOf, lang }: { c: FieldCut; placed: Map<strin
   )
 }
 
-export function ShopSheet({ kind, design, placed, settings, snapshot, onSettings, onBack }: Props) {
+export function ShopSheet({ kind, design, placed, settings, snapshot, snapshotMarks = true, onSettings, onBack }: Props) {
   const lang: Lang = settings.lang ?? 'en'
   const W = words(lang)
   // the shop builds field-cut boxes plain; what sat in those holes ships loose
@@ -1018,7 +1020,7 @@ export function ShopSheet({ kind, design, placed, settings, snapshot, onSettings
           <section className="assembly">
             <img src={snapshot} alt="Assembly" />
             <p>
-              {list.length > 1 ? W.marksNote : ''}
+              {list.length > 1 && snapshotMarks ? W.marksNote : ''}
               {W.sheetNote}
             </p>
           </section>
