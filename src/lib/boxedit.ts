@@ -50,12 +50,14 @@ export function clampOpening(b: Box, o: Opening): Opening {
   if (o.full) return o
   const f = faceAxes(o.face, b.w, b.h, b.l)
   const [w, h] = extent(o.profile)
-  const edge = 0.5 + (b.radius ?? 0)
+  // it can go right to the edge (a slot running edge to edge), but not into a rounded bend; a gap
+  // under 1/4" isn't worth a sliver of metal, so it catches flush
+  const edge = b.radius ?? 0
   const lim = (half: number, size: number, x: number) => {
-    const flush = half - size / 2
-    if (flush > 0 && Math.abs(Math.abs(x) - flush) < 1e-3) return x
     const m = half - size / 2 - edge
-    return m <= 0 ? 0 : Math.max(-m, Math.min(m, x))
+    if (m <= 0) return 0
+    const c = Math.max(-m, Math.min(m, x))
+    return m - Math.abs(c) < 0.25 ? Math.sign(c) * m : c
   }
   let u = lim(f.du / 2, w, o.u)
   let v = lim(f.dv / 2, h, o.v)

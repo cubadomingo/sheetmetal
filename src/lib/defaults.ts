@@ -158,7 +158,8 @@ export function openingFits(b: Box, o: Opening): boolean {
   if (o.full) return true
   const [du, dv] = faceSize(b, o.face)
   const [w, h] = o.profile.shape === 'round' ? [o.profile.d, o.profile.d] : [o.profile.w, o.profile.h]
-  return Math.abs(o.u) + w / 2 <= du / 2 - 0.5 && Math.abs(o.v) + h / 2 <= dv / 2 - 0.5
+  // flush to an edge is fine (a slot running edge to edge); past it isn't
+  return Math.abs(o.u) + w / 2 <= du / 2 + 1e-6 && Math.abs(o.v) + h / 2 <= dv / 2 + 1e-6
 }
 
 function faceSize(b: Box, f: Opening['face']): [number, number] {

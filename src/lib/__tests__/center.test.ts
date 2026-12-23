@@ -34,12 +34,13 @@ describe('extensionTitle', () => {
 })
 
 describe('clampOpening', () => {
-  it('keeps 1/2" of metal around a hole, but leaves one running flush to the edge', () => {
+  it('lets a hole go flush to the edge, catching a sliver gap, but never past it', () => {
     const b = newBox(12, 4, 48)
-    const near = clampOpening(b, opening({ face: 'right', u: 17.8, v: 0, profile: rect(12, 4), collar: 0 }))
-    expect(near.u).toBe(17.5)
-    const flush = clampOpening(b, opening({ face: 'right', u: 18, v: 0, profile: rect(12, 4), collar: 0 }))
-    expect(flush.u).toBe(18)
+    const at = (u: number) => clampOpening(b, opening({ face: 'right', u, v: 0, profile: rect(12, 4), collar: 0 })).u
+    expect(at(18)).toBe(18) // flush
+    expect(at(25)).toBe(18) // past the edge: back to flush
+    expect(at(17.8)).toBe(18) // 1/5" gap: catches flush
+    expect(at(17.5)).toBe(17.5) // 1/2" gap stays
   })
 })
 
