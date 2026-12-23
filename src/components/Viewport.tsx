@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { bounds, mergedBuilt, openPorts, shopPieces, type Placed, type Target } from '../lib/assembly'
-import { boxMatrix, catchCenter, catchEdge, clampOpening, edgeGaps, faceAt, onCutWall, reshapeBox, snap } from '../lib/boxedit'
+import { boxMatrix, catchCenter, clampOpening, edgeGaps, faceAt, onCutWall, reshapeBox, snap } from '../lib/boxedit'
 import { isValid, outlineOf, wallNormal, walls, wallSize, type Pt2 } from '../lib/outline'
 import { extensionSize, profileText } from '../lib/defaults'
 import { pieceLines } from '../lib/drawing'
@@ -237,55 +237,6 @@ function useDrag(onStart: (e: ThreeEvent<PointerEvent>) => void, onMove: (ray: T
       onEnd(moved)
     },
   }
-}
-
-/**
- * A box set on another box, selected: drag it to slide it across the face it
- * sits on. It moves the hole under it, so it stays on that face.
- */
-function MovableMount(props: React.ComponentProps<typeof PieceMesh> & { host: Placed; onEditBox: (id: string, box: Box, final: boolean) => void }) {
-  const { host, onEditBox, ...rest } = props
-  const kid = rest.pl.piece as Box
-  const parent = host.piece as Box
-  const hole = parent.openings.find((o) => o.id === kid.parentPort)
-  const start = useRef<{ plane: THREE.Plane; du: number; dv: number } | null>(null)
-  const last = useRef<Box | null>(null)
-  const M = boxMatrix(host)
-  const f = hole ? faceAxes(hole.face, parent.w, parent.h, parent.l) : null
-  const uvOf = (ray: THREE.Ray, plane: THREE.Plane) => {
-    const hit = ray.intersectPlane(plane, new THREE.Vector3())
-    if (!hit || !f) return null
-    const p = hit.applyMatrix4(M.clone().invert()).sub(f.center)
-    return [p.dot(f.u), p.dot(f.v)] as const
-  }
-  const drag = useDrag(
-    (e) => {
-      if (!hole || !f) return
-      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(f.n.clone().transformDirection(M), f.center.clone().applyMatrix4(M))
-      const uv = uvOf(e.ray, plane)
-      start.current = uv ? { plane, du: hole.u - uv[0], dv: hole.v - uv[1] } : null
-    },
-    (ray) => {
-      const s = start.current
-      if (!s || !hole) return
-      const uv = uvOf(ray, s.plane)
-      if (!uv) return
-      // it catches on the center and flush with the face's edges
-      const [pw, ph] = hole.profile.shape === 'rect' ? [hole.profile.w, hole.profile.h] : [hole.profile.d, hole.profile.d]
-      const u = catchCenter(catchEdge(snap(uv[0] + s.du), pw, f!.du, 0.75), f!.du)
-      const v = catchCenter(catchEdge(snap(uv[1] + s.dv), ph, f!.dv, 0.75), f!.dv)
-      const moved = clampOpening(parent, { ...hole, u, v })
-      const next = { ...parent, openings: parent.openings.map((o) => (o.id === hole.id ? moved : o)) }
-      last.current = next
-      onEditBox(parent.id, next, false)
-    },
-    (moved) => {
-      if (moved && last.current) onEditBox(parent.id, last.current, true)
-      start.current = null
-      last.current = null
-    },
-  )
-  return <PieceMesh {...rest} drag={drag} />
 }
 
 /** A dot that stays the same size on screen. */
@@ -942,14 +893,10 @@ export function Viewport(props: Props) {
         const seeInto = !present && sel?.piece.kind === 'box' && isMountedBox(sel.piece) && sel.piece.parentId === pl.piece.id
         const isSel = pl.piece.id === selected
         const placingHere = isSel && placing && pl.piece.kind === 'box'
-        const host = pl.piece.parentId ? placed.get(pl.piece.parentId) : undefined
-        const movable = isSel && !present && !placing && pl.piece.kind === 'box' && pl.piece.openings[0]?.full && host?.piece.kind === 'box'
-        const Mesh = movable ? MovableMount : PieceMesh
+        // Select only selects: a box set into another slides with the Move tool
         return (
-          <Mesh
+          <PieceMesh
             key={pl.piece.id}
-            host={host!}
-            onEditBox={onEditBox}
             pl={pl}
             lines={lines}
             selected={!present && isSel}

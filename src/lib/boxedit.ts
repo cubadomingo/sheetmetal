@@ -42,12 +42,15 @@ function extent(p: Profile): [number, number] {
   return p.shape === 'round' ? [p.d, p.d] : [p.w, p.h]
 }
 
-/** Keeps an opening on its face with 1/2" of metal around it (centered if it can't fit). */
-export function clampOpening(b: Box, o: Opening): Opening {
+/**
+ * Keeps an opening on its face with 1/2" of metal around it (centered if it can't fit).
+ * margin 0: the hole under a box set into this one, which can run flush to the edge (an L).
+ */
+export function clampOpening(b: Box, o: Opening, margin = 0.5): Opening {
   if (o.full) return o
   const f = faceAxes(o.face, b.w, b.h, b.l)
   const [w, h] = extent(o.profile)
-  const edge = 0.5 + (b.radius ?? 0)
+  const edge = margin + (b.radius ?? 0)
   const lim = (half: number, size: number, x: number) => {
     const m = half - size / 2 - edge
     return m <= 0 ? 0 : Math.max(-m, Math.min(m, x))

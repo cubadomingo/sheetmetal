@@ -522,6 +522,12 @@ export default function App() {
           return
         }
       }
+      // X: see through the metal (any tool, even in the middle of a move)
+      if (e.key.toLowerCase() === 'x' && !typedBuf && mode === 'design') {
+        setXray((v) => !v)
+        stop()
+        return
+      }
       const t = TOOL_KEYS[e.key.toLowerCase()]
       if (t && !typedBuf && mode === 'design') {
         pickTool(t)
@@ -958,7 +964,7 @@ export default function App() {
           </label>
           <label className="check" title="Walls see-through, to show where a box goes into another">
             <input type="checkbox" checked={xray} onChange={(e) => setXray(e.target.checked)} />
-            See-through
+            See-through <kbd>X</kbd>
           </label>
           <label className="check">
             <input type="checkbox" checked={showMarks} onChange={(e) => setShowMarks(e.target.checked)} />

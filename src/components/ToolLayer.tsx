@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { mountBox, updatePiece, type Placed } from '../lib/assembly'
 import { mergeBoxes } from '../lib/merge'
-import { boxMatrix, clampOpening, faceAt, onCutWall, reshapeBox } from '../lib/boxedit'
+import { boxMatrix, catchCenter, catchEdge, clampOpening, faceAt, onCutWall, reshapeBox, snap } from '../lib/boxedit'
 import { opening, rect, round } from '../lib/defaults'
 import { faceAxes } from '../lib/geometry'
 import { dedupe, outlineOf, walls, type Pt2 } from '../lib/outline'
@@ -68,6 +68,8 @@ type St =
   | { k: 'pullFace'; id: string; r: FaceRect; d: number }
   | { k: 'pull'; id: string; grab: Grab; base: Design; d: number; origin: THREE.Vector3; axis: THREE.Vector3 }
   | { k: 'mergeA'; id: string }
+  /** Move tool on a box set into another: it slides along the face it sits on */
+  | { k: 'slide'; hostId: string; holeId: string; base: Design; plane: THREE.Plane; M: THREE.Matrix4; face: Face; du: number; dv: number; u: number; v: number }
   | {
       k: 'move'
       id: string
@@ -144,7 +146,7 @@ export function ToolLayer({
   useEffect(
     () => () => {
       const s = stRef.current
-      if (s.k === 'pull' || s.k === 'move') ctx.current.onDesign(s.base, 'cancel')
+      if (s.k === 'pull' || s.k === 'move' || s.k === 'slide') ctx.current.onDesign(s.base, 'cancel')
     },
     [],
   )
@@ -295,6 +297,22 @@ export function ToolLayer({
       for (const t of targets) if (Math.abs(t - e) < 1 && (best === null || Math.abs(t - e) < Math.abs(best))) best = t - e
     return best === null ? snapTo(dy, 0.25) : dy + best
   }
+
+  /** Where a ray lands on a face of a box, in that face's own across/up. */
+  const faceUv = (ray: THREE.Ray, plane: THREE.Plane, M: THREE.Matrix4, face: Face, b: Box): [number, number] | null => {
+    const at = ray.intersectPlane(plane, new THREE.Vector3())
+    if (!at) return null
+    const f = faceAxes(face, b.w, b.h, b.l)
+    const p = at.applyMatrix4(M.clone().invert()).sub(f.center)
+    return [p.dot(f.u), p.dot(f.v)]
+  }
+
+  /** The set-in box moved to (u, v) on its face, kept inside the face. */
+  const slidMount = (s: Extract<St, { k: 'slide' }>, u: number, v: number): Design =>
+    updatePiece(s.base, s.hostId, (p) => {
+      const b = p as Box
+      return { ...b, openings: b.openings.map((o) => (o.id === s.holeId ? clampOpening(b, { ...o, u, v }, 0) : o)) }
+    })
 
   const slid = (base: Design, id: string, dx: number, dz: number, dy = 0): Design =>
     updatePiece(base, id, (p) => ({ ...p, pos: [p.pos[0] + dx, p.pos[1] + dy, p.pos[2] + dz] as [number, number, number] }))
@@ -462,6 +480,29 @@ export function ToolLayer({
         break
       }
       case 'move': {
+        if (s.k === 'slide') {
+          ctx.current.onDesign(slidMount(s, s.u, s.v), 'final')
+          setSt({ k: 'idle' })
+          return
+        }
+        // a box set into another slides along that face; the piece itself moves as a whole
+        const kid = hit?.pl.piece
+        const hostPl = kid?.kind === 'box' && kid.parentId && kid.openings[0]?.full ? ctx.current.placed.get(kid.parentId) : undefined
+        if (kid && hostPl?.piece.kind === 'box' && s.k !== 'move') {
+          const host = hostPl.piece
+          const hole = host.openings.find((o) => o.id === kid.parentPort)
+          if (hole) {
+            const M = boxMatrix(hostPl)
+            const f = faceAxes(hole.face, host.w, host.h, host.l)
+            const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(f.n.clone().transformDirection(M), f.center.clone().applyMatrix4(M))
+            const uv = faceUv(ray, plane, M, hole.face, host)
+            if (uv) {
+              setSt({ k: 'slide', hostId: host.id, holeId: hole.id, base: ctx.current.design, plane, M, face: hole.face, du: hole.u - uv[0], dv: hole.v - uv[1], u: hole.u, v: hole.v })
+              ctx.current.onSelect(kid.id)
+              return
+            }
+          }
+        }
         if (s.k === 'move') {
           ctx.current.onDesign(slid(s.base, s.id, s.dx, s.dz, s.dy), 'final')
           setSt({ k: 'idle' })
@@ -540,6 +581,20 @@ export function ToolLayer({
       // pushing into the top goes all the way through: a notch
       if (d < 0) d = s.r.face === 'top' && !pl.piece.parentId ? -pl.piece.h : 0
       if (d !== s.d) setSt({ ...s, d })
+    } else if (s.k === 'slide') {
+      const host = s.base.pieces.find((p) => p.id === s.hostId) as Box | undefined
+      const hole = host?.openings.find((o) => o.id === s.holeId)
+      const uv = host && faceUv(ray, s.plane, s.M, s.face, host)
+      if (!host || !hole || !uv) return
+      // it catches flush with the face's edges and on its center lines
+      const f = faceAxes(s.face, host.w, host.h, host.l)
+      const [pw, ph] = hole.profile.shape === 'rect' ? [hole.profile.w, hole.profile.h] : [hole.profile.d, hole.profile.d]
+      const u = catchCenter(catchEdge(snap(uv[0] + s.du), pw, f.du, 0.75), f.du)
+      const v = catchCenter(catchEdge(snap(uv[1] + s.dv), ph, f.dv, 0.75), f.dv)
+      if (u !== s.u || v !== s.v) {
+        ctx.current.onDesign(slidMount(s, u, v), 'live')
+        setSt({ ...s, u, v })
+      }
     } else if (s.k === 'move' && s.up) {
       const dy = snapLift(s, s.dy0 + along(ray, s.from, V(0, 1, 0)))
       if (dy !== s.dy) {
@@ -652,7 +707,7 @@ export function ToolLayer({
   const cancel = (): boolean => {
     const s = stRef.current
     if (s.k === 'idle') return false
-    if (s.k === 'pull' || s.k === 'move') ctx.current.onDesign(s.base, 'cancel')
+    if (s.k === 'pull' || s.k === 'move' || s.k === 'slide') ctx.current.onDesign(s.base, 'cancel')
     setSt({ k: 'idle' })
     return true
   }
@@ -730,6 +785,7 @@ export function ToolLayer({
       const way = [s.dx ? `${inch(s.dx)} ${s.dx > 0 ? 'right' : 'left'}` : '', s.dz ? `${inch(s.dz)} ${s.dz > 0 ? 'to the front' : 'back'}` : ''].filter(Boolean).join(', ')
       return { hint: `Click to set it down${way ? ` (${way})` : ''}. Sides catch flush on other boxes. Or type how far and Enter. Esc puts it back.`, label: 'Move', value: fmt(Math.hypot(s.dx, s.dz)), moving: 'floor' }
     }
+    if (s.k === 'slide') return { hint: 'Sliding it along the face it sits on: it catches flush with the edges and on center. Click to set it. Esc puts it back.' }
     if (s.k === 'mergeA') return { hint: 'Now click the box it sits against. Esc to pick again.' }
     if (s.k === 'said') return { hint: s.text }
     if (s.k === 'round') {

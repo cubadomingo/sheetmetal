@@ -638,7 +638,7 @@ function MountSpot({ mount }: { mount: NonNullable<Props['mount']> }) {
         <Dim label={`Center from ${lay.acrossFrom}`} value={lay.across} onChange={(v) => mount.onMove(v, lay.up)} />
         <Dim label={`Center from ${lay.upFrom}`} value={lay.up} onChange={(v) => mount.onMove(lay.across, v)} />
       </div>
-      <p className="hint">Or drag the box to slide it. The blue numbers on the box are the gaps from its edges.</p>
+      <p className="hint">Or press M (Move) and click this box to slide it along the face: it catches flush with the edges and on center. The blue numbers on the box are the gaps from its edges.</p>
       <Choice<'open' | 'closed'>
         label="Between the two boxes"
         value={mount.joint.blank ? 'closed' : 'open'}
