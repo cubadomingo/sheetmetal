@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { mergedBuilt, place, shopPieces, type Placed } from '../lib/assembly'
 import { boxMatrix, edgeGaps, type EdgeGaps } from '../lib/boxedit'
 import { forShop, type FieldCut } from '../lib/fabricate'
@@ -12,6 +12,8 @@ import { fmtIn } from '../lib/units'
 import { isShaped, outlineOf, simplify, wallNormal, walls, wallSize } from '../lib/outline'
 
 interface Props {
+  /** shop: what the fabricator builds; field: what the installers do on site */
+  kind: 'shop' | 'field'
   design: Design
   placed: Map<string, Placed>
   settings: Settings
@@ -319,6 +321,22 @@ function PlacementSvg({ p, lang }: { p: Placement; lang: Lang }) {
             strokeDasharray={closed ? '5 3' : undefined}
           />
         )}
+        {p.bend && p.bend > 0 && (() => {
+          const k = p.bend * scale
+          const cx = (r.x0 + r.x1) / 2
+          const cy = (r.y0 + r.y1) / 2
+          return p.round ? (
+            <ellipse cx={cx} cy={cy} rx={Math.max(1, (r.x1 - r.x0) / 2 - k)} ry={Math.max(1, (r.y1 - r.y0) / 2 - k)} fill="none" stroke="#c2412d" strokeWidth={1.3} strokeDasharray="5 3" />
+          ) : (
+            <g stroke="#c2412d" strokeWidth={1.3} fill="none">
+              <rect x={r.x0 + k} y={r.y0 + k} width={Math.max(1, r.x1 - r.x0 - 2 * k)} height={Math.max(1, r.y1 - r.y0 - 2 * k)} strokeDasharray="5 3" />
+              <line x1={r.x0} y1={r.y0} x2={r.x0 + k} y2={r.y0 + k} />
+              <line x1={r.x1} y1={r.y0} x2={r.x1 - k} y2={r.y0 + k} />
+              <line x1={r.x0} y1={r.y1} x2={r.x0 + k} y2={r.y1 - k} />
+              <line x1={r.x1} y1={r.y1} x2={r.x1 - k} y2={r.y1 - k} />
+            </g>
+          )
+        })()}
         {/* center lines of the face */}
         <g stroke="#9aa3ab" strokeWidth={0.7} strokeDasharray="10 3 2 3">
           <line x1={x(0)} y1={T - 12} x2={x(0)} y2={T + fh + 8} />
@@ -385,6 +403,8 @@ interface Placement {
   parentDepth: number
   /** a round hole (drawn as a circle) */
   round?: boolean
+  /** the installer cuts this much smaller all around and bends the metal out into the collar */
+  bend?: number
 }
 
 const depthAlong = (b: Box, f: Face) => (f === 'front' || f === 'back' ? b.l : f === 'left' || f === 'right' ? b.w : b.h)
@@ -728,21 +748,31 @@ function FieldCard({ c, placed, markOf, lang }: { c: FieldCut; placed: Map<strin
   const e = kid ? extensionOf(kid, placed.get(c.box.id)) : null
   const p: Placement = e
     ? { id: o.id, g: e.gaps, name: `${extensionTitle(e.face, lang).toLowerCase()} (${extensionSize(e, lang)})`, closed: e.closed, face: e.face, out: e.out, sink: e.sink, parentDepth: depthAlong(e.parent, e.face) }
-    : { id: o.id, g: edgeGaps(c.box, o), name: profileText(o.profile, lang), closed: false, face: o.face, out: o.collar, sink: 0, parentDepth: depthAlong(c.box, o.face), round: o.profile.shape === 'round' }
+    : { id: o.id, g: edgeGaps(c.box, o), name: profileText(o.profile, lang), closed: false, face: o.face, out: o.collar, sink: 0, parentDepth: depthAlong(c.box, o.face), round: o.profile.shape === 'round', bend: c.by === 'flange' ? o.collar : undefined }
+  const es = lang === 'es'
+  // bent out of the box's own metal: the cut is smaller by the collar all around
+  const cutSize =
+    c.by === 'flange'
+      ? o.profile.shape === 'round'
+        ? `${fmtIn(Math.max(0, o.profile.d - 2 * o.collar))} ${W.round}`
+        : `${fmtIn(Math.max(0, o.profile.w - 2 * o.collar))} x ${fmtIn(Math.max(0, o.profile.h - 2 * o.collar))}`
+      : profileText(o.profile, lang)
   const then = c.loose.length
     ? `${W.thenSet} ${W.pieceWord.toLowerCase()} ${c.loose.map(markOf).join(', ')}`
     : c.collar
       ? `${W.thenSet} ${W.collarWord} (${W.pieceWord.toLowerCase()} ${markOf(c.collar)})`
-      : c.stock
+      : c.by === 'stock'
         ? `${W.thenSet} ${W.stockTakeoff} ${profileText(o.profile, lang)}`
-        : ''
+        : c.by === 'flange'
+          ? `${W.centeredOnHole}, ${o.profile.shape === 'round' ? W.snipTabs : W.snipBend} ${fmtIn(o.collar)} ${es ? `${W.toMake} de ${profileText(o.profile, lang)}` : `${W.toMake.replace('the collar', `the ${profileText(o.profile, lang)} collar`)}`}.`
+          : ''
   return (
     <article className="card field-card">
       <header>
         <span className="mark big">{markOf(c.box.id)}</span>
         <div>
           <h3>
-            {W.cutHole} {profileText(o.profile, lang)} · {faceName(o.face, lang).toLowerCase()}
+            {W.cutHole} {cutSize} · {faceName(o.face, lang).toLowerCase()}
           </h3>
           {then && <p>{then}</p>}
         </div>
@@ -752,7 +782,7 @@ function FieldCard({ c, placed, markOf, lang }: { c: FieldCut; placed: Map<strin
   )
 }
 
-export function ShopSheet({ design, placed, settings, snapshot, onSettings, onBack }: Props) {
+export function ShopSheet({ kind, design, placed, settings, snapshot, onSettings, onBack }: Props) {
   const lang: Lang = settings.lang ?? 'en'
   const W = words(lang)
   // the shop builds field-cut boxes plain; what sat in those holes ships loose
@@ -762,11 +792,21 @@ export function ShopSheet({ design, placed, settings, snapshot, onSettings, onBa
   const list = groups.map((g) => g[0])
   const markOf = (id: string) => fabPlaced.get(id)?.mark
   const fieldNotes = new Map<string, string>()
+  const onSite = new Map<string, string[]>()
+  for (const c of cuts) onSite.set(c.box.id, [...(onSite.get(c.box.id) ?? []), `${profileText(c.opening.profile, lang)} ${faceName(c.opening.face, lang).toLowerCase()}`])
+  for (const [id, list] of onSite) fieldNotes.set(id, `${W.dontCut}: ${list.join(', ')}`)
   for (const c of cuts) {
-    fieldNotes.set(c.box.id, W.fieldCutNote)
     for (const id of [...c.loose, ...(c.collar ? [c.collar] : [])]) fieldNotes.set(id, `${W.shipsLoose} ${W.forPiece} ${markOf(c.box.id)}`)
   }
   const [now] = useState(() => new Date())
+  // the PDF's file name
+  useEffect(() => {
+    const before = document.title
+    document.title = `${design.name} - ${kind === 'shop' ? W.takeoffFor : W.fieldSheet}`
+    return () => {
+      document.title = before
+    }
+  }, [design.name, kind, W])
   const today = now.toLocaleDateString(lang === 'es' ? 'es' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric' })
   return (
     <div className="shop">
@@ -789,7 +829,7 @@ export function ShopSheet({ design, placed, settings, snapshot, onSettings, onBa
       <div className="sheet">
         <header className="sheet-head">
           <div>
-            <small className="kicker">{W.takeoffFor}</small>
+            <small className="kicker">{kind === 'shop' ? W.takeoffFor : W.fieldSheet}</small>
             <h1>{design.name}</h1>
             {design.job && <p>{design.job}</p>}
           </div>
@@ -811,14 +851,14 @@ export function ShopSheet({ design, placed, settings, snapshot, onSettings, onBa
         )}
 
         <section>
-          <h2>{W.cutList}</h2>
+          <h2>{kind === 'shop' ? W.cutList : W.arrives}</h2>
           <table className="parts">
             <thead>
               <tr>
                 <th>{W.mark}</th>
                 <th>{W.piece}</th>
                 <th>{W.size}</th>
-                <th>{W.gauge}</th>
+                {kind === 'shop' && <th>{W.gauge}</th>}
                 <th>{W.qty}</th>
                 <th>{W.notes}</th>
               </tr>
@@ -839,28 +879,26 @@ export function ShopSheet({ design, placed, settings, snapshot, onSettings, onBa
                     ))}
                   </td>
                   <td>{sizeText(pl.piece, lang)}</td>
-                  <td>{gaugeOf(pl.piece)}</td>
+                  {kind === 'shop' && <td>{gaugeOf(pl.piece)}</td>}
                   <td>{pl.piece.qty}</td>
-                  <td>{[fieldNotes.get(pl.piece.id), pl.piece.notes].filter(Boolean).join('. ')}</td>
+                  <td>{[kind === 'shop' || !onSite.has(pl.piece.id) ? fieldNotes.get(pl.piece.id) : '', pl.piece.notes].filter(Boolean).join('. ')}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </section>
 
-        {cuts.length > 0 && (
+        {kind === 'field' && (
           <section className="field-work">
             <h2>{W.fieldWork}</h2>
-            <p>{W.fieldNote}</p>
+            <p>{cuts.length ? W.fieldNote : W.noFieldCuts}</p>
             {cuts.map((c) => (
               <FieldCard key={c.opening.id} c={c} placed={placed} markOf={markOf} lang={lang} />
             ))}
           </section>
         )}
 
-        {groups.map((g) => (
-          <PieceCard key={g[0].piece.id} group={g} lang={lang} />
-        ))}
+        {kind === 'shop' && groups.map((g) => <PieceCard key={g[0].piece.id} group={g} lang={lang} />)}
       </div>
     </div>
   )

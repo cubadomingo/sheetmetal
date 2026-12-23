@@ -4,6 +4,10 @@
 import type { Lang } from './i18n'
 import type { Box, Design, Opening, Piece, Straight } from './types'
 
+export type CollarBy = 'shop' | 'stock' | 'flange'
+/** Who makes a field cut's collar. */
+export const collarBy = (o: Opening): CollarBy => o.fieldCollar ?? (o.stockCollar ? 'stock' : 'shop')
+
 export interface FieldCut {
   /** The box the hole is cut in, as designed (with the hole). */
   box: Box
@@ -12,8 +16,8 @@ export interface FieldCut {
   loose: string[]
   /** The loose collar the shop makes, if any. */
   collar?: string
-  /** The installer brings a stock takeoff for it. */
-  stock: boolean
+  /** Who makes the collar; null when there's none (or a box goes in the hole). */
+  by: CollarBy | null
 }
 
 export function forShop(d: Design, lang: Lang = 'en'): { design: Design; cuts: FieldCut[] } {
@@ -35,8 +39,8 @@ export function forShop(d: Design, lang: Lang = 'en'): { design: Design; cuts: F
         }
       })
       let collar: string | undefined
-      const stock = !loose.length && o.collar > 0 && !!o.stockCollar
-      if (!loose.length && o.collar > 0 && !o.stockCollar) {
+      const by = !loose.length && o.collar > 0 ? collarBy(o) : null
+      if (by === 'shop') {
         const c: Straight = {
           id: `${o.id}-collar`,
           kind: 'straight',
@@ -55,7 +59,7 @@ export function forShop(d: Design, lang: Lang = 'en'): { design: Design; cuts: F
         extra.push(c)
         collar = c.id
       }
-      cuts.push({ box: p, opening: o, loose, collar, stock })
+      cuts.push({ box: p, opening: o, loose, collar, by })
     }
   }
   return { design: { ...d, pieces: [...pieces, ...extra] }, cuts }

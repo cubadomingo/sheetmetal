@@ -33,9 +33,12 @@ export interface Opening {
   spacerWidth?: number
   /**
    * Cut in the field: the design shows it as installed, but the shop builds the box plain. A box set in it
-   * ships loose as its own piece; a collar ships loose too unless `stockCollar` (the installer brings one).
+   * ships loose as its own piece. Its collar: the shop makes it loose, the installer brings a stock takeoff,
+   * or the installer cuts the box open smaller and bends the metal out into the collar (`fieldCollar`).
    */
   field?: boolean
+  fieldCollar?: 'shop' | 'stock' | 'flange'
+  /** Older saves: true = a stock takeoff. */
   stockCollar?: boolean
 }
 

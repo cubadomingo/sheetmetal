@@ -150,7 +150,7 @@ export default function App() {
   const [showMarks, setShowMarks] = useState(true)
   const [xray, setXray] = useState(false)
   const [shooting, setShooting] = useState(false)
-  const [mode, setMode] = useState<'design' | 'shop'>('design')
+  const [mode, setMode] = useState<'design' | 'shop' | 'field'>('design')
   const [snapshot, setSnapshot] = useState<string | null>(null)
   const [settings, setSettings] = useState<Settings>(() => loadSettings())
   const [openList, setOpenList] = useState(false)
@@ -577,7 +577,7 @@ export default function App() {
     setTimeout(() => api.current?.fit(), 50)
   }
 
-  const openShop = () => {
+  const openShop = (kind: 'shop' | 'field' = 'shop') => {
     setShooting(true)
     setSelected(null)
     setSelOpening(null)
@@ -590,7 +590,7 @@ export default function App() {
       api.current?.fit(1)
       setSnapshot(api.current?.capture() ?? null)
       setShooting(false)
-      setMode('shop')
+      setMode(kind)
     }, 150)
   }
 
@@ -727,9 +727,10 @@ export default function App() {
     )
   }
 
-  if (mode === 'shop')
+  if (mode === 'shop' || mode === 'field')
     return (
       <ShopSheet
+        kind={mode}
         design={project ? { ...design, job: [project.name, project.address].filter(Boolean).join(' · ') } : design}
         placed={placed}
         settings={settings}
@@ -831,7 +832,10 @@ export default function App() {
         </div>
         {cloudStatus}
         <button onClick={() => download(`${safeName(design.name)}.png`, api.current?.capture() ?? '')}>Export image</button>
-        <button className="primary" onClick={openShop} disabled={!design.pieces.length}>
+        <button onClick={() => openShop('field')} disabled={!design.pieces.length} title="What your guys do on site: field cuts, what goes where">
+          Field sheet
+        </button>
+        <button className="primary" onClick={() => openShop('shop')} disabled={!design.pieces.length} title="What the shop builds">
           Shop sheet
         </button>
         <input

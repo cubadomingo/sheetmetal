@@ -76,7 +76,8 @@ export function defaultGauge(p: Piece): number {
       break
   }
   if (isRound) return size <= 14 ? 26 : size <= 24 ? 24 : size <= 36 ? 22 : 20
-  return size <= 12 ? 26 : size <= 30 ? 24 : size <= 54 ? 22 : size <= 84 ? 20 : 18
+  // 26 ga is the residential standard; heavier only for big pieces
+  return size <= 30 ? 26 : size <= 54 ? 24 : size <= 84 ? 22 : 20
 }
 
 export const gaugeOf = (p: Piece) => p.gauge ?? defaultGauge(p)

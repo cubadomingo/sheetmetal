@@ -14,10 +14,14 @@ describe('cut in the field', () => {
     expect((design.pieces[0] as Box).openings).toEqual([])
     expect(design.pieces).toHaveLength(2)
     expect(design.pieces[1]).toMatchObject({ kind: 'straight', length: 3, name: 'Collar' })
-    expect(cuts[0]).toMatchObject({ collar: design.pieces[1].id, stock: false })
+    expect(cuts[0]).toMatchObject({ collar: design.pieces[1].id, by: 'shop' })
     const stock = forShop(doc([{ ...b, openings: [{ ...hole, field: true, stockCollar: true }] }]), 'es')
     expect(stock.design.pieces).toHaveLength(1)
-    expect(stock.cuts[0].stock).toBe(true)
+    expect(stock.cuts[0].by).toBe('stock')
+    // the installer bends the box's own metal out: nothing ships
+    const bent = forShop(doc([{ ...b, openings: [{ ...hole, field: true, fieldCollar: 'flange' }] }]))
+    expect(bent.design.pieces).toHaveLength(1)
+    expect(bent.cuts[0]).toMatchObject({ by: 'flange', collar: undefined })
   })
 
   it('a box set in a field-cut hole becomes its own shop piece, in the editor too', () => {

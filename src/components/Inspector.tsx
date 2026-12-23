@@ -5,7 +5,8 @@ import { isShaped, isValid, outlineOf, sideSpans, simplify, stretchOutline, type
 import { bendAxis } from '../lib/geometry'
 import { defaultGauge, faceName as faceNameOf, openingFits, openingLabel, profileText, rect, round, setFaceOpen, title } from '../lib/defaults'
 import { faceAxes } from '../lib/geometry'
-import { fmt } from '../lib/units'
+import { fmt, fmtIn } from '../lib/units'
+import { collarBy, type CollarBy } from '../lib/fabricate'
 import { extensionSizeLabels, type Extension } from '../lib/extension'
 import type { Box, Face, Opening, Orient, Piece, Turn } from '../lib/types'
 import type { Placing } from './Viewport'
@@ -483,19 +484,27 @@ function BoxFields({
                   </label>
                 )}
                 {!o.full && o.field && !joined.includes(o.id) && o.collar > 0 && (
-                  <label className="check">
-                    <input type="checkbox" checked={!!o.stockCollar} onChange={(e) => setOpening(o.id, (x) => ({ ...x, stockCollar: e.target.checked }))} />
-                    Stock takeoff (the installer brings it)
-                  </label>
+                  <Choice<CollarBy>
+                    label="The collar"
+                    value={collarBy(o)}
+                    options={[
+                      ['shop', 'Shop makes it'],
+                      ['stock', 'Stock takeoff'],
+                      ['flange', 'Our guys bend it'],
+                    ]}
+                    onChange={(v) => setOpening(o.id, (x) => ({ ...x, fieldCollar: v, stockCollar: undefined }))}
+                  />
                 )}
                 {!o.full && o.field && (
                   <p className="hint">
                     {joined.includes(o.id)
                       ? 'The shop builds this box plain. The box in this hole ships loose as its own piece; your guys cut the hole on site and push it in.'
                       : o.collar > 0
-                        ? o.stockCollar
+                        ? collarBy(o) === 'stock'
                           ? 'The shop builds this box plain. Your guys cut the hole on site and set a stock takeoff.'
-                          : 'The shop builds this box plain and makes the collar loose. Your guys cut the hole on site and set it.'
+                          : collarBy(o) === 'flange'
+                            ? `The shop builds this box plain. Your guys cut it open ${fmtIn(o.collar)} smaller all around and bend the metal out into the ${fmtIn(o.collar)} collar.`
+                            : 'The shop builds this box plain and makes the collar loose. Your guys cut the hole on site and set it.'
                         : 'The shop builds this box plain. Your guys cut the hole on site.'}{' '}
                     The picture still shows it installed.
                   </p>
