@@ -968,6 +968,17 @@ export default function App() {
         {tool !== 'select' && status && (
           <div className="statusbar">
             <span className="status-hint">{status.hint}</span>
+            {status.moving && (
+              // the same as the arrow keys: ↑/↓ up and down, ←/→ back on the floor
+              <span className="seg move-way">
+                <button className={status.moving === 'floor' ? 'on' : ''} onClick={() => toolHooks.current.arrow?.('ArrowLeft')} title="Slide it on the floor (← →)">
+                  Slide
+                </button>
+                <button className={status.moving === 'up' ? 'on' : ''} onClick={() => toolHooks.current.arrow?.('ArrowUp')} title="Move it up or down (↑ ↓)">
+                  Up / down ↕
+                </button>
+              </span>
+            )}
             {status.label && (
               <span className={`vcb${typedBuf ? ' typing' : ''}`}>
                 <span>{status.label}</span>

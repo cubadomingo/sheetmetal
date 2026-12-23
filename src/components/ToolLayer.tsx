@@ -38,6 +38,8 @@ export interface Status {
   hint: string
   label?: string
   value?: string
+  /** Move tool carrying a piece: sliding on the floor or going up and down (buttons switch it) */
+  moving?: 'floor' | 'up'
 }
 
 export interface ToolHooks {
@@ -719,13 +721,14 @@ export function ToolLayer({
     if (s.k === 'pull') return { hint: 'Move to push it in or pull it out, click to set. Or type how far and Enter. Esc cancels.', label: s.d < 0 ? 'In' : 'Out', value: fmt(Math.abs(s.d)) }
     if (s.k === 'move' && s.up)
       return {
-        hint: `Moving up and down: move the mouse up or down, click to set it. It catches on the floor and on top of other boxes. Type how far up (-6 for down) and Enter. ← or → goes back to sliding.`,
+        hint: `Moving up and down: move the mouse up or down, click to set it. It catches on the floor and on top of other boxes. Type how far up (-6 for down) and Enter.`,
         label: s.dy < 0 ? 'Down' : 'Up',
         value: fmt(Math.abs(s.dy)),
+        moving: 'up',
       }
     if (s.k === 'move') {
       const way = [s.dx ? `${inch(s.dx)} ${s.dx > 0 ? 'right' : 'left'}` : '', s.dz ? `${inch(s.dz)} ${s.dz > 0 ? 'to the front' : 'back'}` : ''].filter(Boolean).join(', ')
-      return { hint: `Click to set it down${way ? ` (${way})` : ''}. Sides catch flush on other boxes. ↑ to move it up or down. Or type how far and Enter. Esc puts it back.`, label: 'Move', value: fmt(Math.hypot(s.dx, s.dz)) }
+      return { hint: `Click to set it down${way ? ` (${way})` : ''}. Sides catch flush on other boxes. Or type how far and Enter. Esc puts it back.`, label: 'Move', value: fmt(Math.hypot(s.dx, s.dz)), moving: 'floor' }
     }
     if (s.k === 'mergeA') return { hint: 'Now click the box it sits against. Esc to pick again.' }
     if (s.k === 'said') return { hint: s.text }
