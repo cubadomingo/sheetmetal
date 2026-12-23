@@ -275,6 +275,7 @@ const ES_NAMES: Record<string, string> = {
   plenum: 'Pleno',
   'slot diffuser plenum': 'Pleno para difusor lineal',
   'register boot': 'Bota de rejilla',
+  collar: 'Cuello',
 }
 
 export function title(p: Piece, lang: Lang = 'en'): string {

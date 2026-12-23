@@ -1020,6 +1020,13 @@ export default function App() {
                     }),
                   ),
                 hostMark: host.mark,
+                onField: (field: boolean) =>
+                  commit(
+                    updatePiece(design, hb.id, (p) => {
+                      const b = p as Box
+                      return { ...b, openings: b.openings.map((o) => (o.id === hole.id ? { ...o, field } : o)) }
+                    }),
+                  ),
                 onMove: (across: number, up: number) =>
                   commit(
                     updatePiece(design, hb.id, (p) => {

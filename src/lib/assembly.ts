@@ -41,7 +41,8 @@ export function place(d: Design): Map<string, Placed> {
   const byIdAll = new Map(d.pieces.map((p) => [p.id, p]))
   const rootOf = (p: Piece, seen = new Set<string>()): string => {
     const parent = p.parentId ? byIdAll.get(p.parentId) : undefined
-    if (!parent || seen.has(p.id) || !isMounted(p, parent)) return p.id
+    // a box in a field-cut hole ships loose: its own shop piece
+    if (!parent || seen.has(p.id) || !isMounted(p, parent) || fieldCut(p, parent)) return p.id
     seen.add(p.id)
     return rootOf(parent, seen)
   }
@@ -181,6 +182,11 @@ export function mountBox(d: Design, parentId: string, face: Face): { design: Des
 export const MOUNT_ROLL = 180
 
 /** A box set on another box: its open joining face, sized to the hole it sits in. */
+/** The hole this piece sits in is cut in the field. */
+export function fieldCut(p: Piece, parent: Piece | undefined): boolean {
+  return parent?.kind === 'box' && !!parent.openings.find((o) => o.id === p.parentPort)?.field
+}
+
 export function isMounted(p: Piece, parent: Piece | undefined): p is Box {
   return p.kind === 'box' && parent?.kind === 'box' && !!p.openings[0]?.full
 }

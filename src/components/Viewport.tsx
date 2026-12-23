@@ -647,7 +647,7 @@ function OpeningDims({ pl, openingId, sizeTag = true }: { pl: Placed; openingId:
         <Label key={i} text={fmtIn(d.len)} position={d.a.clone().add(d.b).multiplyScalar(0.5)} bg={d.even ? '#e3f6ea' : '#ffffff'} fg={d.even ? '#167a3e' : BLUE} size={0.02} world={1.3} cad />
       ))}
       {sizeTag && <Label
-        text={profileText(o.profile)}
+        text={o.field ? `${profileText(o.profile)} · field cut` : profileText(o.profile)}
         position={at(o.u + (o.profile.shape === 'round' ? o.profile.d : o.profile.w) / 2 + 2, o.v + (o.profile.shape === 'round' ? o.profile.d : o.profile.h) / 2 + 2).addScaledVector(f.n.clone().transformDirection(M), o.collar)}
         bg={BLUE}
         size={0.022}

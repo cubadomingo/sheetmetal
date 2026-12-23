@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
-import { mergedBuilt, shopPieces, type Placed } from '../lib/assembly'
-import { boxMatrix, type EdgeGaps } from '../lib/boxedit'
+import { mergedBuilt, place, shopPieces, type Placed } from '../lib/assembly'
+import { boxMatrix, edgeGaps, type EdgeGaps } from '../lib/boxedit'
+import { forShop, type FieldCut } from '../lib/fabricate'
 import { faceAxes } from '../lib/geometry'
-import { extensionJointText, extensionRows, extensionSize, extensionTitle, faceName, gapText, openingLabel, spacerNotes, gaugeOf, reachText, sizeText, specRows, title } from '../lib/defaults'
+import { extensionJointText, extensionRows, extensionSize, extensionTitle, faceName, gapText, openingLabel, profileText, spacerNotes, gaugeOf, reachText, sizeText, specRows, title } from '../lib/defaults'
 import { extensionOf, type Extension } from '../lib/extension'
 import { boxBounds, drawViews, isoView, type IsoBox, type IsoView, type View } from '../lib/drawing'
 import { LANGS, sideWord, words, type Lang } from '../lib/i18n'
@@ -304,16 +305,20 @@ function PlacementSvg({ p, lang }: { p: Placement; lang: Lang }) {
       <div className="place-row">
       <svg width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`} fontFamily="system-ui, sans-serif">
         <rect x={L} y={T} width={fw} height={fh} fill="#fff" stroke="#111" strokeWidth={1.2} />
-        <rect
-          x={r.x0}
-          y={r.y0}
-          width={r.x1 - r.x0}
-          height={r.y1 - r.y0}
-          fill={closed ? '#eef0f2' : '#e3f3ea'}
-          stroke={color}
-          strokeWidth={1.5}
-          strokeDasharray={closed ? '5 3' : undefined}
-        />
+        {p.round ? (
+          <ellipse cx={(r.x0 + r.x1) / 2} cy={(r.y0 + r.y1) / 2} rx={(r.x1 - r.x0) / 2} ry={(r.y1 - r.y0) / 2} fill="#e3f3ea" stroke={color} strokeWidth={1.5} />
+        ) : (
+          <rect
+            x={r.x0}
+            y={r.y0}
+            width={r.x1 - r.x0}
+            height={r.y1 - r.y0}
+            fill={closed ? '#eef0f2' : '#e3f3ea'}
+            stroke={color}
+            strokeWidth={1.5}
+            strokeDasharray={closed ? '5 3' : undefined}
+          />
+        )}
         {/* center lines of the face */}
         <g stroke="#9aa3ab" strokeWidth={0.7} strokeDasharray="10 3 2 3">
           <line x1={x(0)} y1={T - 12} x2={x(0)} y2={T + fh + 8} />
@@ -378,6 +383,8 @@ interface Placement {
   sink: number
   /** the parent box's size straight through that face */
   parentDepth: number
+  /** a round hole (drawn as a circle) */
+  round?: boolean
 }
 
 const depthAlong = (b: Box, f: Face) => (f === 'front' || f === 'back' ? b.l : f === 'left' || f === 'right' ? b.w : b.h)
@@ -397,7 +404,7 @@ function SideSvg({ p, lang }: { p: Placement; lang: Lang }) {
   const x0 = L + behind * s // the face
   const x = (t: number) => x0 + t * s
   const y = (v: number) => T + (g.dv / 2 - v) * s
-  const W = L + span * s + 70
+  const W = Math.max(L + span * s + 70, 230)
   const H = T + g.dv * s + 44
   const color = p.closed ? GREY : GREEN
   const by0 = y(g.v + g.h / 2)
@@ -435,7 +442,7 @@ function SideSvg({ p, lang }: { p: Placement; lang: Lang }) {
       <text x={x0} y={H - 22} textAnchor="middle" fontSize={10} fill="#7a838b">
         {es ? `cara: ${sideWord(p.face, lang)}` : `${faceName(p.face).toLowerCase()} face`}
       </text>
-      <text x={(L + W) / 2} y={H - 6} textAnchor="middle" fontSize={11} fill="#555">
+      <text x={W / 2} y={H - 6} textAnchor="middle" fontSize={11} fill="#555">
         {es ? 'De lado: cuánto sale' : 'From the side: how far it sticks out'}
       </text>
     </svg>
@@ -713,11 +720,52 @@ function PieceCard({ group, lang }: { group: Placed[]; lang: Lang }) {
   )
 }
 
+/** One field cut: the face drawn with the hole located from its edges, and what goes in it. */
+function FieldCard({ c, placed, markOf, lang }: { c: FieldCut; placed: Map<string, Placed>; markOf: (id: string) => number | undefined; lang: Lang }) {
+  const W = words(lang)
+  const o = c.opening
+  const kid = c.loose[0] ? placed.get(c.loose[0]) : undefined
+  const e = kid ? extensionOf(kid, placed.get(c.box.id)) : null
+  const p: Placement = e
+    ? { id: o.id, g: e.gaps, name: `${extensionTitle(e.face, lang).toLowerCase()} (${extensionSize(e, lang)})`, closed: e.closed, face: e.face, out: e.out, sink: e.sink, parentDepth: depthAlong(e.parent, e.face) }
+    : { id: o.id, g: edgeGaps(c.box, o), name: profileText(o.profile, lang), closed: false, face: o.face, out: o.collar, sink: 0, parentDepth: depthAlong(c.box, o.face), round: o.profile.shape === 'round' }
+  const then = c.loose.length
+    ? `${W.thenSet} ${W.pieceWord.toLowerCase()} ${c.loose.map(markOf).join(', ')}`
+    : c.collar
+      ? `${W.thenSet} ${W.collarWord} (${W.pieceWord.toLowerCase()} ${markOf(c.collar)})`
+      : c.stock
+        ? `${W.thenSet} ${W.stockTakeoff} ${profileText(o.profile, lang)}`
+        : ''
+  return (
+    <article className="card field-card">
+      <header>
+        <span className="mark big">{markOf(c.box.id)}</span>
+        <div>
+          <h3>
+            {W.cutHole} {profileText(o.profile, lang)} · {faceName(o.face, lang).toLowerCase()}
+          </h3>
+          {then && <p>{then}</p>}
+        </div>
+      </header>
+      <PlacementSvg p={p} lang={lang} />
+    </article>
+  )
+}
+
 export function ShopSheet({ design, placed, settings, snapshot, onSettings, onBack }: Props) {
-  const groups = useMemo(() => shopPieces(placed), [placed])
-  const list = groups.map((g) => g[0])
   const lang: Lang = settings.lang ?? 'en'
   const W = words(lang)
+  // the shop builds field-cut boxes plain; what sat in those holes ships loose
+  const { design: fab, cuts } = useMemo(() => forShop(design, lang), [design, lang])
+  const fabPlaced = useMemo(() => place(fab), [fab])
+  const groups = useMemo(() => shopPieces(fabPlaced), [fabPlaced])
+  const list = groups.map((g) => g[0])
+  const markOf = (id: string) => fabPlaced.get(id)?.mark
+  const fieldNotes = new Map<string, string>()
+  for (const c of cuts) {
+    fieldNotes.set(c.box.id, W.fieldCutNote)
+    for (const id of [...c.loose, ...(c.collar ? [c.collar] : [])]) fieldNotes.set(id, `${W.shipsLoose} ${W.forPiece} ${markOf(c.box.id)}`)
+  }
   const [now] = useState(() => new Date())
   const today = now.toLocaleDateString(lang === 'es' ? 'es' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric' })
   return (
@@ -793,12 +841,22 @@ export function ShopSheet({ design, placed, settings, snapshot, onSettings, onBa
                   <td>{sizeText(pl.piece, lang)}</td>
                   <td>{gaugeOf(pl.piece)}</td>
                   <td>{pl.piece.qty}</td>
-                  <td>{pl.piece.notes}</td>
+                  <td>{[fieldNotes.get(pl.piece.id), pl.piece.notes].filter(Boolean).join('. ')}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </section>
+
+        {cuts.length > 0 && (
+          <section className="field-work">
+            <h2>{W.fieldWork}</h2>
+            <p>{W.fieldNote}</p>
+            {cuts.map((c) => (
+              <FieldCard key={c.opening.id} c={c} placed={placed} markOf={markOf} lang={lang} />
+            ))}
+          </section>
+        )}
 
         {groups.map((g) => (
           <PieceCard key={g[0].piece.id} group={g} lang={lang} />

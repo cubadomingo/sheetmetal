@@ -31,6 +31,12 @@ export interface Opening {
   spacers?: number
   /** How far each spacer goes into the box from the opening (it stands on edge, along the air). Default 1". */
   spacerWidth?: number
+  /**
+   * Cut in the field: the design shows it as installed, but the shop builds the box plain. A box set in it
+   * ships loose as its own piece; a collar ships loose too unless `stockCollar` (the installer brings one).
+   */
+  field?: boolean
+  stockCollar?: boolean
 }
 
 export type Turn = 'up' | 'down' | 'left' | 'right'

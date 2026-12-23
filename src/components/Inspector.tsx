@@ -22,7 +22,7 @@ interface Props {
   /** Openings of this box that another box sits in. */
   joined: string[]
   /** This box sits on another box: where, and how to move it. */
-  mount?: { host: Box; hole: Opening; joint: Opening; hostMark: number; onMove: (across: number, up: number) => void; onJoint: (closed: boolean) => void }
+  mount?: { host: Box; hole: Opening; joint: Opening; hostMark: number; onMove: (across: number, up: number) => void; onJoint: (closed: boolean) => void; onField: (field: boolean) => void }
   onChange: (fn: (p: Piece) => Piece) => void
   onDelete: () => void
   onDuplicate: () => void
@@ -476,6 +476,30 @@ function BoxFields({
                   </>
                 )}
                 {!joined.includes(o.id) && <Dim label="Collar" value={o.collar} min={0} onChange={(v) => setOpening(o.id, (x) => ({ ...x, collar: v }))} />}
+                {!o.full && (
+                  <label className="check">
+                    <input type="checkbox" checked={!!o.field} onChange={(e) => setOpening(o.id, (x) => ({ ...x, field: e.target.checked }))} />
+                    Cut in the field
+                  </label>
+                )}
+                {!o.full && o.field && !joined.includes(o.id) && o.collar > 0 && (
+                  <label className="check">
+                    <input type="checkbox" checked={!!o.stockCollar} onChange={(e) => setOpening(o.id, (x) => ({ ...x, stockCollar: e.target.checked }))} />
+                    Stock takeoff (the installer brings it)
+                  </label>
+                )}
+                {!o.full && o.field && (
+                  <p className="hint">
+                    {joined.includes(o.id)
+                      ? 'The shop builds this box plain. The box in this hole ships loose as its own piece; your guys cut the hole on site and push it in.'
+                      : o.collar > 0
+                        ? o.stockCollar
+                          ? 'The shop builds this box plain. Your guys cut the hole on site and set a stock takeoff.'
+                          : 'The shop builds this box plain and makes the collar loose. Your guys cut the hole on site and set it.'
+                        : 'The shop builds this box plain. Your guys cut the hole on site.'}{' '}
+                    The picture still shows it installed.
+                  </p>
+                )}
                 {!joined.includes(o.id) && o.profile.shape === 'rect' && <SpacerFields b={p} o={o} onSet={(patch) => setOpening(o.id, (x) => ({ ...x, ...patch }))} />}
                 {!isInlet && (
                   <button
@@ -619,6 +643,15 @@ function MountSpot({ mount }: { mount: NonNullable<Props['mount']> }) {
         {mount.joint.blank
           ? `Closed off: no hole in the box below, and this box is closed where it joins.`
           : `Open through: a ${profileText(mount.hole.profile)} hole is cut in the box below and this box is open where it joins, so air passes.`}
+      </p>
+      <label className="check">
+        <input type="checkbox" checked={!!mount.hole.field} onChange={(e) => mount.onField(e.target.checked)} />
+        Set in the field
+      </label>
+      <p className="hint">
+        {mount.hole.field
+          ? `The shop builds piece ${mount.hostMark} plain and this box ships loose as its own piece. Your guys cut the ${profileText(mount.hole.profile)} hole on site and push it in. The picture still shows it installed.`
+          : 'Check it when this box has to go in on site: the shop builds the box below plain and the shop sheet tells your guys where to cut.'}
       </p>
     </div>
   )
